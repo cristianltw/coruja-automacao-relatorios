@@ -1,0 +1,12 @@
+﻿# Dependências e arquivos compilados
+node_modules/
+dist/
+
+# Dados sensíveis e sessão local (NUNCA subir para o GitHub)
+whatsapp_auth/
+config.json
+workspace/
+backups/
+*.log
+
+*.xlsx

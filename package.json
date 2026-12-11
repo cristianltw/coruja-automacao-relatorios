@@ -1,0 +1,54 @@
+{
+  "name": "coruja-lightway",
+  "version": "0.1.0",
+  "description": "Automacao de relatorios Excel para PDF e WhatsApp - LightWay",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win"
+  },
+  "build": {
+    "appId": "com.lightway.coruja",
+    "productName": "Coruja - LightWay",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "src/excelWorker.js"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Coruja - LightWay"
+    }
+  },
+  "author": "Cristian - LightWay",
+  "license": "ISC",
+  "dependencies": {
+    "@whiskeysockets/baileys": "^7.2.1",
+    "pino": "^10.4.0",
+    "qrcode": "^1.5.4",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "electron": "^35.7.5",
+    "electron-builder": "^26.18.0"
+  },
+  "allowScripts": {
+    "electron@35.7.5": true
+  }
+}

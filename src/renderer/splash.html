@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <title>Coruja — LightWay</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: transparent;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      user-select: none;
+    }
+    .splash-card {
+      width: 460px;
+      height: 330px;
+      background: radial-gradient(circle at 50% 35%, #1e293b 0%, #0f172a 70%, #020617 100%);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      border-radius: 20px;
+      box-shadow: 0 25px 60px rgba(0, 0, 0, 0.55);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      overflow: hidden;
+      animation: fadeInCard 0.45s ease-out forwards;
+    }
+    .glow {
+      position: absolute;
+      width: 220px;
+      height: 220px;
+      background: radial-gradient(circle, rgba(56, 189, 248, 0.22) 0%, transparent 70%);
+      top: 20px;
+      pointer-events: none;
+      animation: pulseGlow 2.6s ease-in-out infinite;
+    }
+    svg.logo-coruja {
+      width: 138px;
+      height: 138px;
+      z-index: 2;
+      filter: drop-shadow(0 0 14px rgba(56, 189, 248, 0.35));
+    }
+    .ring-path {
+      stroke-dasharray: 540;
+      stroke-dashoffset: 540;
+      animation: drawStroke 1.6s cubic-bezier(0.22, 1, 0.36, 1) 0.2s forwards;
+    }
+    .wing-path {
+      opacity: 0;
+      transform-origin: 95px 105px;
+      transform: scale(0.75) rotate(-10deg);
+      animation: wingOpen 1.1s cubic-bezier(0.22, 1, 0.36, 1) 0.9s forwards;
+    }
+    .owl-head {
+      opacity: 0;
+      transform: translateY(8px);
+      animation: headRise 0.9s ease-out 1.2s forwards;
+    }
+    .owl-eye {
+      opacity: 0;
+      animation: eyeBlink 0.7s ease-out 1.9s forwards;
+    }
+    .brand-title {
+      margin-top: 10px;
+      font-size: 26px;
+      font-weight: 800;
+      letter-spacing: 5px;
+      color: #f8fafc;
+      opacity: 0;
+      transform: translateY(10px);
+      animation: textReveal 0.8s ease-out 1.8s forwards;
+      z-index: 2;
+    }
+    .brand-sub {
+      margin-top: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 3.5px;
+      color: #38bdf8;
+      text-transform: uppercase;
+      opacity: 0;
+      animation: textReveal 0.8s ease-out 2.2s forwards;
+      z-index: 2;
+    }
+    .loader-wrap {
+      width: 280px;
+      margin-top: 24px;
+      z-index: 2;
+      opacity: 0;
+      animation: textReveal 0.6s ease-out 2.3s forwards;
+    }
+    .loader-track {
+      width: 100%;
+      height: 5px;
+      background: rgba(148, 163, 184, 0.2);
+      border-radius: 99px;
+      overflow: hidden;
+    }
+    .loader-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #0284c7, #38bdf8, #7dd3fc);
+      border-radius: 99px;
+      animation: loadBar 4.4s cubic-bezier(0.4, 0, 0.2, 1) 0.3s forwards;
+    }
+    .loader-msg {
+      margin-top: 8px;
+      text-align: center;
+      font-size: 11.5px;
+      color: #94a3b8;
+    }
+
+    @keyframes fadeInCard { from { opacity: 0; transform: scale(0.94); } to { opacity: 1; transform: scale(1); } }
+    @keyframes pulseGlow { 0%, 100% { transform: scale(1); opacity: 0.7; } 50% { transform: scale(1.15); opacity: 1; } }
+    @keyframes drawStroke { to { stroke-dashoffset: 0; } }
+    @keyframes wingOpen { to { opacity: 1; transform: scale(1) rotate(0deg); } }
+    @keyframes headRise { to { opacity: 1; transform: translateY(0); } }
+    @keyframes eyeBlink { 0% { opacity: 0; } 50% { opacity: 1; } 70% { opacity: 0.2; } 100% { opacity: 1; } }
+    @keyframes textReveal { to { opacity: 1; transform: translateY(0); } }
+    @keyframes loadBar { 0% { width: 0%; } 35% { width: 42%; } 70% { width: 78%; } 100% { width: 100%; } }
+  </style>
+</head>
+<body>
+  <div class="splash-card">
+    <div class="glow"></div>
+
+    <!-- Logotipo Vetorial Coruja inspirado no anel e penas da LightWay -->
+    <svg class="logo-coruja" viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <!-- Anel circular aberto no canto inferior esquerdo (DNA LightWay) -->
+      <path class="ring-path"
+        d="M 42 152 A 76 76 0 1 1 68 171"
+        stroke="#38bdf8" stroke-width="8.5" stroke-linecap="round" />
+
+      <!-- Três penas abertas da asa -->
+      <g class="wing-path" fill="#f8fafc">
+        <path d="M 44 62 C 62 84, 88 92, 114 96 C 95 103, 66 100, 44 62 Z" />
+        <path d="M 52 94 C 72 108, 96 112, 118 112 C 98 122, 70 120, 52 94 Z" />
+        <path d="M 66 122 C 84 132, 102 134, 120 132 C 104 144, 82 142, 66 122 Z" />
+      </g>
+
+      <!-- Silhueta moderna da cabeça da Coruja com orelhas estilizadas -->
+      <g class="owl-head">
+        <path d="M 118 68 L 128 52 L 136 66 C 145 64, 154 67, 160 74 L 168 62 L 165 80 C 171 92, 168 112, 152 124 C 138 134, 124 138, 116 148 C 118 130, 114 114, 114 96 C 114 84, 115 75, 118 68 Z" fill="#e2e8f0" />
+        <!-- Bico -->
+        <path d="M 142 96 L 148 106 L 154 96 Z" fill="#38bdf8" />
+        <!-- Olhos luminosos -->
+        <circle class="owl-eye" cx="136" cy="88" r="4.5" fill="#0f172a" />
+        <circle class="owl-eye" cx="136" cy="88" r="2.2" fill="#38bdf8" />
+        <circle class="owl-eye" cx="156" cy="88" r="4.5" fill="#0f172a" />
+        <circle class="owl-eye" cx="156" cy="88" r="2.2" fill="#38bdf8" />
+      </g>
+    </svg>
+
+    <div class="brand-title">CORUJA</div>
+    <div class="brand-sub">LIGHTWAY • AUTOMAÇÃO INTELIGENTE</div>
+
+    <div class="loader-wrap">
+      <div class="loader-track"><div class="loader-fill"></div></div>
+      <div class="loader-msg" id="lblSplashStep">Inicializando motores locais...</div>
+    </div>
+  </div>
+
+  <script>
+    const etapas = [
+      'Inicializando motores locais...',
+      'Verificando agendador e planilhas...',
+      'Sincronizando sessão do WhatsApp...',
+      'Preparando painel executivo...'
+    ];
+    let i = 0;
+    setInterval(() => {
+      i = (i + 1) % etapas.length;
+      document.getElementById('lblSplashStep').textContent = etapas[i];
+    }, 1150);
+  </script>
+</body>
+</html>
