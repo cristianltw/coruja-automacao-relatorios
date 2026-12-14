@@ -16,6 +16,10 @@ let ultimoStartRow = -1;
 let selecionando = false;
 let selInicio = null;
 let selFim = null;
+let colunasExcluidasSel = new Set(); // Colunas desmarcadas via Ctrl+Clique ou no cabeçalho
+let ultimaFatiaCache = { startRow: 0, matriz: [] }; // Guarda textos visíveis para capturar âncora automática
+let regrasFiltroRascunho = []; // Lista de regras [{ col, colIdx, rotuloCol, operador, valores: [] }]
+let valoresUnicosColAtual = []; // Valores únicos lidos da planilha para os checkboxes
 let scrollTimer = null;
 let autoScrollInterval = null;
 let ultimoMouse = { x: 0, y: 0 };
@@ -297,7 +301,7 @@ function renderizarPresets(arq) {
     <div class="preset-item">
       <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
         <input type="checkbox" ${p.selecionado ? 'checked' : ''} onchange="togglePreset('${p.id}', this.checked)" />
-        <span><strong>${p.nome}</strong> — Aba: <em>${p.aba}</em> | Intervalo: <code>${p.intervalo}</code> ${p.temCabecalho === false ? '(Sem cabeçalho)' : ''} ${p.expandirLinhas ? '(Expansível)' : ''}</span>
+        <span><strong>${p.nome}</strong> — Aba: <em>${p.aba}</em> | Intervalo: <code>${p.intervalo}</code> ${Array.isArray(p.colunasAtivas) && p.colunasAtivas.length ? `<span style="color:var(--primary); font-weight:600;">[Cols: ${p.colunasAtivas.join(', ')}]</span>` : ''} ${p.ancoraDinamica?.ativo ? `<span style="color:var(--success); font-weight:600;" title="Âncora: ${(p.ancoraDinamica.textosLinha || []).filter(Boolean).join(' | ')}">⚓ Dinâmico (${p.ancoraDinamica.modoFim === 'palavra' ? 'até "' + p.ancoraDinamica.palavraFim + '"' : (p.ancoraDinamica.modoFim === 'vazia' ? 'até linha vazia' : p.ancoraDinamica.qtdLinhasFixas + ' lin')})</span>` : ''} ${p.filtroLinhas?.ativo && (p.filtroLinhas.regras || []).length ? `<span style="color:#d97706; font-weight:600;" title="${p.filtroLinhas.regras.map(r => `${r.col} (${r.operador}): ${(r.valores || []).join(', ')}`).join(' E ')}">🌪️ Filtro: ${p.filtroLinhas.regras.map(r => `${r.col}=${(r.valores || []).join('/') || r.operador}`).join(' + ')}</span>` : ''} ${p.temCabecalho === false ? '(Sem cabeçalho)' : ''} ${(!p.ancoraDinamica?.ativo && p.expandirLinhas) ? '(Expansível)' : ''}</span>
       </label>
       <div style="display:flex; gap:6px; align-items:center;">
         <select onchange="mudarOrientacaoPreset('${p.id}', this.value)" style="padding:4px 6px; font-size:12px;">
@@ -313,18 +317,416 @@ function renderizarPresets(arq) {
   `).join('');
 }
 
-// --- GRADE VIRTUAL DO EXCEL ---
-function aplicarDestaqueVisual() {
-  if (!selInicio || !selFim) return;
+// --- GRADE VIRTUAL DO EXCEL + SELEÇÃO DINÂMICA (CTRL + ÂNCORA) ---
+function obterLimitesSelecao() {
+  if (!selInicio || !selFim) return null;
   const r1 = Math.min(selInicio.r, selFim.r), r2 = Math.max(selInicio.r, selFim.r);
   const c1 = Math.min(selInicio.c, selFim.c), c2 = Math.max(selInicio.c, selFim.c);
+  const colsAtivasIdx = [];
+  for (let c = c1; c <= c2; c++) {
+    if (!colunasExcluidasSel.has(c)) colsAtivasIdx.push(c);
+  }
+  return { r1, r2, c1, c2, colsAtivasIdx };
+}
+
+function garantirPainelMapeamentoAvancado() {
+  if (document.getElementById('boxMapeamentoDinamico')) return;
+  const inpIntervalo = document.getElementById('txtIntervalo');
+  if (!inpIntervalo) return;
+  const alvoPai = inpIntervalo.closest('.card') || inpIntervalo.parentElement?.parentElement || inpIntervalo.parentElement;
+  if (!alvoPai) return;
+
+  const painel = document.createElement('div');
+  painel.id = 'boxMapeamentoDinamico';
+  painel.style.cssText = 'margin-top:10px; padding:10px 12px; border:1px dashed var(--primary); border-radius:8px; background:var(--bg-subtle); font-size:12.5px; display:flex; flex-direction:column; gap:8px;';
+  painel.innerHTML = `
+    <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px;">
+      <div>
+        <strong>🎯 Colunas do Relatório:</strong>
+        <span id="lblResumoColunasAtivas" style="color:var(--primary); font-weight:600; margin-left:4px;">Selecione na grade (use Shift p/ bloco e Ctrl+Clique p/ ligar/desligar colunas)</span>
+      </div>
+      <button type="button" class="ghost sm" onclick="resetarColunasExcluidas()" style="font-size:11.5px; padding:3px 8px;">Reativar todas no bloco</button>
+    </div>
+
+    <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding-top:6px; border-top:1px solid var(--border);">
+      <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-weight:600;">
+        <input type="checkbox" id="chkAncoraDinamica" onchange="atualizarPreviaAncoraUi()" />
+        <span>⚓ Modo Dinâmico (acompanhar se inserirem linhas acima)</span>
+      </label>
+      <select id="selModoFimAncora" onchange="atualizarPreviaAncoraUi()" style="font-size:12px; padding:4px 8px; display:none;">
+        <option value="vazia">Descer até a 1ª linha vazia</option>
+        <option value="palavra">Parar na palavra de fechamento (ex: TOTAL)</option>
+        <option value="fixa">Manter altura exata de linhas selecionadas</option>
+      </select>
+      <input type="text" id="txtPalavraFimAncora" placeholder="Ex: TOTAL" value="TOTAL" style="font-size:12px; padding:4px 8px; width:120px; display:none;" />
+      <select id="selOcorrenciaAncora" title="Caso existam duas tabelas com o mesmo cabeçalho na aba" style="font-size:12px; padding:4px 8px; display:none;">
+        <option value="1">1ª ocorrência na aba</option>
+        <option value="2">2ª ocorrência na aba</option>
+        <option value="3">3ª ocorrência na aba</option>
+      </select>
+    </div>
+    <div id="lblPreviaAncora" style="display:none; font-size:12px; color:var(--text-muted);"></div>
+
+    <div style="display:flex; flex-direction:column; gap:8px; padding-top:6px; border-top:1px solid var(--border);">
+      <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
+        <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-weight:600;">
+          <input type="checkbox" id="chkFiltroLinhasAtivo" onchange="alternarPainelFiltroUi()" />
+          <span>🌪️ Filtrar linhas deste relatório (ex: gerar 1 p/ "Ativos" e outro p/ "Desativados")</span>
+        </label>
+      </div>
+
+      <div id="areaConfigFiltroLinhas" style="display:none; background:var(--bg-surface); border:1px solid var(--border); border-radius:8px; padding:10px; flex-direction:column; gap:8px;">
+        <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+          <span style="font-weight:600;">Coluna p/ filtrar:</span>
+          <select id="selColunaFiltro" onchange="carregarValoresUnicosParaFiltro()" style="font-size:12px; padding:4px 8px; min-width:170px;"></select>
+          <select id="selOperadorFiltro" onchange="atualizarVisibilidadeValoresFiltro()" style="font-size:12px; padding:4px 8px;">
+            <optgroup label="Texto / Categorias">
+              <option value="em">É igual a (marcar abaixo)</option>
+              <option value="nao_em">É diferente de</option>
+              <option value="contem">Contém o texto</option>
+              <option value="nao_contem">Não contém o texto</option>
+              <option value="nao_vazio">Não está vazio</option>
+              <option value="vazio">Está em branco / vazio</option>
+            </optgroup>
+            <optgroup label="Números / Estoque / Valores (Inteligente)">
+              <option value="num_negativo">📉 Apenas Negativos (&lt; 0)</option>
+              <option value="num_positivo">📈 Apenas Positivos (&gt; 0)</option>
+              <option value="num_zero">0️⃣ Igual a Zero (= 0)</option>
+              <option value="num_nao_zero">≠ Diferente de Zero (≠ 0)</option>
+              <option value="num_menor">Menor que (&lt; valor)</option>
+              <option value="num_menor_igual">Menor ou igual a (&lt;= valor)</option>
+              <option value="num_maior">Maior que (&gt; valor)</option>
+              <option value="num_maior_igual">Maior ou igual a (&gt;= valor)</option>
+              <option value="num_entre">Entre dois valores (Mín e Máx)</option>
+            </optgroup>
+          </select>
+          <input type="text" id="txtValorExtraFiltro" placeholder="+ Valor manual (opcional, ex: Pendente)" style="font-size:12px; padding:4px 8px; flex:1; min-width:175px;" />
+          <input type="text" id="txtValorNumMaxFiltro" placeholder="Valor Máximo (ex: 100)" style="font-size:12px; padding:4px 8px; width:150px; display:none;" />
+          <button type="button" class="ok sm" onclick="adicionarOuAtualizarRegraFiltro()">+ Aplicar Regra</button>
+        </div>
+
+        <div id="boxCheckboxesValoresFiltro" style="max-height:115px; overflow-y:auto; padding:6px 8px; border:1px solid var(--border); border-radius:6px; background:var(--bg-subtle); display:flex; flex-wrap:wrap; gap:10px; font-size:12px;">
+          <span style="color:var(--text-muted);">Selecione um intervalo na tabela acima para listar os valores existentes na coluna.</span>
+        </div>
+
+        <div id="listaRegrasFiltroAtivas" style="display:flex; flex-wrap:wrap; gap:6px;"></div>
+
+        <div style="display:flex; flex-wrap:wrap; gap:14px; align-items:center; font-size:11.5px; color:var(--text-muted); padding-top:4px; border-top:1px dashed var(--border);">
+          <label style="display:flex; align-items:center; gap:5px; cursor:pointer;" title="Se alguém deixou a planilha original filtrada no Excel, o Coruja reabre todas as linhas em memória antes de aplicar o filtro certo deste relatório.">
+            <input type="checkbox" id="chkIgnorarFiltroSalvo" checked />
+            <span>Ignorar filtros já esquecidos na planilha original</span>
+          </label>
+          <label style="display:flex; align-items:center; gap:5px; cursor:pointer;" title="Preserva a última linha caso ela comece com TOTAL/SUBTOTAL.">
+            <input type="checkbox" id="chkManterLinhaTotalFiltro" />
+            <span>Manter linha final de TOTAL</span>
+          </label>
+          <label style="display:flex; align-items:center; gap:5px;">
+            <span>Se o filtro der 0 linhas no dia:</span>
+            <select id="selAcaoFiltroVazio" style="font-size:11.5px; padding:2px 6px;">
+              <option value="pular">Pular geração deste PDF vazio</option>
+              <option value="gerar">Gerar PDF só com o cabeçalho</option>
+            </select>
+          </label>
+        </div>
+      </div>
+    </div>
+  `;
+  const gridWrap = document.getElementById('gridWrap');
+  if (gridWrap && gridWrap.parentElement === alvoPai) {
+    alvoPai.insertBefore(painel, gridWrap);
+  } else {
+    alvoPai.appendChild(painel);
+  }
+}
+
+window.alternarPainelFiltroUi = () => {
+  const chk = document.getElementById('chkFiltroLinhasAtivo');
+  const area = document.getElementById('areaConfigFiltroLinhas');
+  if (!chk || !area) return;
+  area.style.display = chk.checked ? 'flex' : 'none';
+  if (chk.checked) popularColunasSeletorFiltro(true);
+};
+
+window.atualizarVisibilidadeValoresFiltro = () => {
+  const op = document.getElementById('selOperadorFiltro')?.value || 'em';
+  const semInput = ['vazio', 'nao_vazio', 'num_negativo', 'num_positivo', 'num_zero', 'num_nao_zero'].includes(op);
+  const ehNumComParam = ['num_menor', 'num_menor_igual', 'num_maior', 'num_maior_igual', 'num_entre'].includes(op);
+  const box = document.getElementById('boxCheckboxesValoresFiltro');
+  const inp = document.getElementById('txtValorExtraFiltro');
+  const inpMax = document.getElementById('txtValorNumMaxFiltro');
+
+  if (box) box.style.display = (!semInput && !ehNumComParam) ? 'flex' : 'none';
+  if (inp) {
+    inp.style.display = semInput ? 'none' : 'inline-block';
+    inp.placeholder = op === 'num_entre'
+      ? 'Valor Mínimo (ex: -50 ou 10)'
+      : (ehNumComParam ? 'Informe o número (ex: 0 ou 150,50)' : '+ Valor manual (opcional, ex: Pendente)');
+  }
+  if (inpMax) inpMax.style.display = op === 'num_entre' ? 'inline-block' : 'none';
+};
+
+function popularColunasSeletorFiltro(recarregarValores = false) {
+  const sel = document.getElementById('selColunaFiltro');
+  const chk = document.getElementById('chkFiltroLinhasAtivo');
+  if (!sel || !chk || !chk.checked) return;
+
+  const lim = obterLimitesSelecao();
+  const cIni = lim ? Math.max(0, lim.c1) : 0;
+  const cFim = lim ? Math.max(lim.c2, Math.min(totalColsAba - 1, lim.c2 + 4)) : Math.min(15, totalColsAba - 1);
+
+  const offset = lim ? (lim.r1 - ultimaFatiaCache.startRow) : 0;
+  const linhaCab = ultimaFatiaCache.matriz[offset] || [];
+  const anterior = sel.value;
+
+  const opts = [];
+  for (let c = cIni; c <= cFim; c++) {
+    const letra = colLetra(c);
+    const titulo = String(linhaCab[c] || '').trim();
+    const rotulo = titulo ? `Coluna ${letra} — ${titulo.slice(0, 28)}` : `Coluna ${letra}`;
+    opts.push(`<option value="${c}" ${String(c) === String(anterior) ? 'selected' : ''}>${rotulo.replace(/</g, '&lt;')}</option>`);
+  }
+  sel.innerHTML = opts.join('');
+  if (recarregarValores || anterior !== sel.value) {
+    window.carregarValoresUnicosParaFiltro();
+  }
+}
+
+window.carregarValoresUnicosParaFiltro = async () => {
+  const chk = document.getElementById('chkFiltroLinhasAtivo');
+  const sel = document.getElementById('selColunaFiltro');
+  const box = document.getElementById('boxCheckboxesValoresFiltro');
+  const nomeAba = document.getElementById('selAba')?.value;
+  if (!chk?.checked || !sel || !box || !nomeAba || sel.value === '') return;
+
+  const colIdx = Number(sel.value);
+  const lim = obterLimitesSelecao();
+  const temCab = document.getElementById('chkCabecalho')?.checked !== false;
+  const rIni = lim ? (temCab ? lim.r1 + 1 : lim.r1) : 1;
+  const rFim = lim ? lim.r2 : 200;
+  const expandirAteFim = !!(document.getElementById('chkExpandir')?.checked || document.getElementById('chkAncoraDinamica')?.checked);
+
+  box.innerHTML = '<span style="color:var(--text-muted);">Lendo valores da coluna...</span>';
+  try {
+    const res = await ipcRenderer.invoke('obter-valores-coluna', {
+      nomeAba, colIdx, linhaDadosIni: rIni, linhaFim: Math.max(rIni, rFim), expandirAteFim
+    });
+    valoresUnicosColAtual = res.valores || [];
+
+    const regraExistente = regrasFiltroRascunho.find(r => r.colIdx === colIdx);
+    const jaMarcados = new Set((regraExistente?.valores || []).map(v => v.toUpperCase()));
+
+    if (!valoresUnicosColAtual.length) {
+      box.innerHTML = '<span style="color:var(--text-muted);">Nenhum valor preenchido encontrado nesta coluna no intervalo atual (você pode digitar manualmente acima).</span>';
+      return;
+    }
+
+    box.innerHTML = valoresUnicosColAtual.map((it, idx) => `
+      <label style="display:inline-flex; align-items:center; gap:4px; cursor:pointer; background:var(--bg-surface); border:1px solid var(--border); padding:2px 7px; border-radius:5px;">
+        <input type="checkbox" class="chkValUnicoFiltro" value="${it.valor.replace(/"/g, '&quot;')}" ${jaMarcados.has(it.valor.toUpperCase()) ? 'checked' : ''} />
+        <span>${it.valor.replace(/</g, '&lt;')} <small style="color:var(--text-muted);">(${it.qtd})</small></span>
+      </label>
+    `).join('');
+  } catch (err) {
+    box.innerHTML = `<span style="color:var(--danger);">Erro ao ler valores: ${err.message}</span>`;
+  }
+};
+
+window.adicionarOuAtualizarRegraFiltro = () => {
+  const selCol = document.getElementById('selColunaFiltro');
+  const selOp = document.getElementById('selOperadorFiltro');
+  const inpExtra = document.getElementById('txtValorExtraFiltro');
+  const inpMax = document.getElementById('txtValorNumMaxFiltro');
+  if (!selCol || selCol.value === '') return;
+
+  const colIdx = Number(selCol.value);
+  const col = colLetra(colIdx);
+  const rotuloCol = selCol.options[selCol.selectedIndex]?.text || `Coluna ${col}`;
+  const operador = selOp.value;
+
+  // Memoriza também o nome do cabeçalho da coluna do filtro para acompanhar caso insiram colunas à esquerda!
+  const lim = obterLimitesSelecao();
+  const offset = lim ? (lim.r1 - ultimaFatiaCache.startRow) : 0;
+  const nomeCabecalhoCol = String((ultimaFatiaCache.matriz[offset] || [])[colIdx] || '').trim();
+
+  const opsSemValor = ['vazio', 'nao_vazio', 'num_negativo', 'num_positivo', 'num_zero', 'num_nao_zero'];
+  const opsNumParam = ['num_menor', 'num_menor_igual', 'num_maior', 'num_maior_igual', 'num_entre'];
+
+  let valores = [];
+  if (opsNumParam.includes(operador)) {
+    const v1 = (inpExtra.value || '').trim();
+    if (!v1) return avisar('Digite o valor numérico de referência para o filtro (ex: 0, -10 ou 500).');
+    if (operador === 'num_entre') {
+      const v2 = (inpMax?.value || '').trim();
+      if (!v2) return avisar('Digite também o Valor Máximo para o filtro "Entre dois valores".');
+      valores = [v1, v2];
+    } else {
+      valores = [v1];
+    }
+  } else if (!opsSemValor.includes(operador)) {
+    valores = [...document.querySelectorAll('.chkValUnicoFiltro:checked')].map(c => c.value.trim()).filter(Boolean);
+    const extras = (inpExtra.value || '').split(',').map(s => s.trim()).filter(Boolean);
+    for (const ex of extras) {
+      if (!valores.some(v => v.toUpperCase() === ex.toUpperCase())) valores.push(ex);
+    }
+    if (!valores.length) {
+      return avisar('Marque pelo menos um valor na caixinha abaixo (ou digite no campo "+ Valor manual") antes de clicar em "+ Aplicar Regra".');
+    }
+  }
+
+  // Permite até 2 regras na mesma coluna se forem numéricas (ex: > 0 e < 100), ou substitui se for mesmo operador/texto
+  const idxExistente = regrasFiltroRascunho.findIndex(r => r.colIdx === colIdx && r.operador === operador);
+  const novaRegra = { col, colIdx, nomeCabecalhoCol, rotuloCol, operador, valores };
+  if (idxExistente >= 0) regrasFiltroRascunho[idxExistente] = novaRegra;
+  else regrasFiltroRascunho.push(novaRegra);
+
+  inpExtra.value = '';
+  if (inpMax) inpMax.value = '';
+  desenharRegrasFiltroAtivas();
+};
+
+window.removerRegraFiltroRascunho = (idx) => {
+  regrasFiltroRascunho.splice(idx, 1);
+  desenharRegrasFiltroAtivas();
+};
+
+function desenharRegrasFiltroAtivas() {
+  const div = document.getElementById('listaRegrasFiltroAtivas');
+  if (!div) return;
+  if (!regrasFiltroRascunho.length) {
+    div.innerHTML = '<span style="font-size:11.5px; color:var(--text-muted);">Nenhuma regra aplicada ainda (escolha a opção desejada e clique em "+ Aplicar Regra").</span>';
+    return;
+  }
+  const nomesOp = {
+    em: 'igual a',
+    nao_em: 'diferente de',
+    contem: 'contém',
+    nao_contem: 'não contém',
+    nao_vazio: 'não vazio',
+    vazio: 'vazio',
+    num_negativo: '< 0 (Negativos)',
+    num_positivo: '> 0 (Positivos)',
+    num_zero: '= 0 (Zerados)',
+    num_nao_zero: '≠ 0 (Não zerados)',
+    num_menor: '<',
+    num_menor_igual: '<=',
+    num_maior: '>',
+    num_maior_igual: '>=',
+    num_entre: 'entre'
+  };
+  div.innerHTML = regrasFiltroRascunho.map((r, i) => {
+    const detalheVal = r.operador === 'num_entre'
+      ? `[${r.valores[0]} e ${r.valores[1]}]`
+      : (r.valores.length ? `[${r.valores.join(' OU ').replace(/</g, '&lt;')}]` : '');
+    return `
+      <span style="display:inline-flex; align-items:center; gap:6px; background:rgba(217,119,6,0.14); color:#b45309; border:1px solid rgba(217,119,6,0.4); padding:3px 9px; border-radius:999px; font-size:12px; font-weight:600;">
+        🌪️ ${r.rotuloCol.replace(/</g, '&lt;')} ${nomesOp[r.operador] || r.operador} ${detalheVal}
+        <button type="button" onclick="removerRegraFiltroRascunho(${i})" style="border:none; background:transparent; color:#b45309; cursor:pointer; font-weight:bold; padding:0 2px;">✕</button>
+      </span>
+    `;
+  }).join('');
+}
+
+window.resetarColunasExcluidas = () => {
+  colunasExcluidasSel.clear();
+  regrasFiltroRascunho = [];
+  desenharRegrasFiltroAtivas();
+  atualizarTextoIntervalo();
+};
+
+function capturarTextosPrimeiraLinhaSelecao() {
+  const lim = obterLimitesSelecao();
+  if (!lim) return [];
+  const offset = lim.r1 - ultimaFatiaCache.startRow;
+  const linhaArr = ultimaFatiaCache.matriz[offset];
+  if (!linhaArr) return [];
+  const pares = [];
+  for (const c of lim.colsAtivasIdx) {
+    const txt = String(linhaArr[c] ?? '').trim();
+    if (txt) pares.push({ col: colLetra(c), colIdx: c, texto: txt });
+  }
+  return pares;
+}
+
+window.atualizarPreviaAncoraUi = () => {
+  const chk = document.getElementById('chkAncoraDinamica');
+  if (!chk) return;
+  const ativo = chk.checked;
+  const selFimModo = document.getElementById('selModoFimAncora');
+  const inpPalavra = document.getElementById('txtPalavraFimAncora');
+  const selOcorr = document.getElementById('selOcorrenciaAncora');
+  const lbl = document.getElementById('lblPreviaAncora');
+
+  selFimModo.style.display = ativo ? 'inline-block' : 'none';
+  selOcorr.style.display = ativo ? 'inline-block' : 'none';
+  inpPalavra.style.display = (ativo && selFimModo.value === 'palavra') ? 'inline-block' : 'none';
+  lbl.style.display = ativo ? 'block' : 'none';
+
+  if (ativo) {
+    const pares = capturarTextosPrimeiraLinhaSelecao();
+    if (!pares.length) {
+      lbl.innerHTML = '⚠️ <em>Role até a primeira linha da seleção para o Coruja memorizar os títulos/cabeçalhos da tabela.</em>';
+    } else {
+      const resumo = pares.slice(0, 5).map(p => `<code>${p.col}="${p.texto}"</code>`).join(', ') + (pares.length > 5 ? '...' : '');
+      lbl.innerHTML = `✅ Âncora memorizada na linha inicial: ${resumo}. Mesmo que insiram linhas acima na planilha, o relatório localizará este cabeçalho automaticamente.`;
+    }
+  }
+};
+
+window.alternarColunaNoIntervalo = (colIdx) => {
+  if (!selInicio || !selFim) {
+    selInicio = { r: 0, c: colIdx };
+    selFim = { r: Math.min(20, totalLinhasAba - 1), c: colIdx };
+    colunasExcluidasSel.clear();
+    atualizarTextoIntervalo();
+    return;
+  }
+  let c1 = Math.min(selInicio.c, selFim.c);
+  let c2 = Math.max(selInicio.c, selFim.c);
+
+  if (colIdx < c1) {
+    for (let c = colIdx + 1; c < c1; c++) colunasExcluidasSel.add(c);
+    if (selInicio.c <= selFim.c) selInicio.c = colIdx; else selFim.c = colIdx;
+    colunasExcluidasSel.delete(colIdx);
+  } else if (colIdx > c2) {
+    for (let c = c2 + 1; c < colIdx; c++) colunasExcluidasSel.add(c);
+    if (selFim.c >= selInicio.c) selFim.c = colIdx; else selInicio.c = colIdx;
+    colunasExcluidasSel.delete(colIdx);
+  } else {
+    if (colunasExcluidasSel.has(colIdx)) {
+      colunasExcluidasSel.delete(colIdx);
+    } else {
+      const restam = (c2 - c1 + 1) - colunasExcluidasSel.size;
+      if (restam <= 1) return; // Mantém pelo menos 1 coluna ativa
+      colunasExcluidasSel.add(colIdx);
+    }
+  }
+  atualizarTextoIntervalo();
+};
+
+function aplicarDestaqueVisual() {
+  const lim = obterLimitesSelecao();
+  if (!lim) return;
+  const { r1, r2, c1, c2 } = lim;
+
+  document.querySelectorAll('#tblGrid th[data-col-hdr]').forEach(th => {
+    const c = Number(th.dataset.colHdr);
+    const dentro = c >= c1 && c <= c2;
+    const ativa = dentro && !colunasExcluidasSel.has(c);
+    th.style.background = ativa ? 'var(--primary)' : (dentro ? 'rgba(239,68,68,0.18)' : '');
+    th.style.color = ativa ? '#fff' : '';
+    th.style.textDecoration = (dentro && !ativa) ? 'line-through' : 'none';
+  });
+
   document.querySelectorAll('#tblGrid td[data-r]').forEach(td => {
     const r = Number(td.dataset.r), c = Number(td.dataset.c);
-    td.classList.toggle('sel', r >= r1 && r <= r2 && c >= c1 && c <= c2);
+    const selecionada = r >= r1 && r <= r2 && c >= c1 && c <= c2 && !colunasExcluidasSel.has(c);
+    td.classList.toggle('sel', selecionada);
+    td.style.opacity = (r >= r1 && r <= r2 && c >= c1 && c <= c2 && colunasExcluidasSel.has(c)) ? '0.38' : '';
   });
 }
 
 async function renderizarFatiaVirtual(forcar = false) {
+  garantirPainelMapeamentoAvancado();
   const nomeAba = document.getElementById('selAba').value;
   if (!nomeAba) return;
   const wrap = document.getElementById('gridWrap');
@@ -335,6 +737,8 @@ async function renderizarFatiaVirtual(forcar = false) {
   const res = await ipcRenderer.invoke('obter-fatia-linhas', {
     nomeAba, linhaInicio: startRow, qtdLinhas: WINDOW_ROWS, totalColsRender: totalColsAba
   });
+
+  ultimaFatiaCache = { startRow, matriz: res.matriz || [] };
 
   const mostrarOcultas = document.getElementById('chkMostrarOcultas').checked;
   const setColsOcultas = new Set(res.colsOcultas || []);
@@ -354,7 +758,7 @@ async function renderizarFatiaVirtual(forcar = false) {
     if (oculta && !mostrarOcultas) continue;
     colsVisiveisCount++;
     const w = larguras[c] || COL_W;
-    html += `<th class="${oculta ? 'col-oculta' : ''}" style="min-width:${w}px; max-width:${w}px;">${colLetra(c)}${oculta ? ' (oculta)' : ''}</th>`;
+    html += `<th data-col-hdr="${c}" title="Clique com Ctrl (ou clique aqui) para incluir/pular a coluna ${colLetra(c)}" class="${oculta ? 'col-oculta' : ''}" style="min-width:${w}px; max-width:${w}px; cursor:pointer; user-select:none;">${colLetra(c)}${oculta ? ' (oculta)' : ''}</th>`;
   }
   html += '</tr></thead><tbody>';
 
@@ -379,12 +783,15 @@ async function renderizarFatiaVirtual(forcar = false) {
 
   document.getElementById('tblGrid').innerHTML = html;
   aplicarDestaqueVisual();
+  atualizarPreviaAncoraUi();
+  popularColunasSeletorFiltro(false);
 }
 
 async function iniciarAbaNaGrade(nomeAba) {
   const dim = dimensoesAbas[nomeAba] || { totalLinhas: 20, totalCols: 26, qtdColsOcultas: 0 };
   totalLinhasAba = Math.max(20, dim.totalLinhas);
   totalColsAba = Math.max(26, dim.totalCols + 4);
+  colunasExcluidasSel.clear();
   document.getElementById('lblDimensoes').textContent = `Total: ${dim.totalLinhas.toLocaleString('pt-BR')} lin × ${dim.totalCols} col (até ${colLetra(Math.max(0, dim.totalCols - 1))})`;
   document.getElementById('lblMostrarOcultas').textContent = dim.qtdColsOcultas > 0
     ? `Mostrar colunas/linhas ocultas (${dim.qtdColsOcultas} col. ocultas)`
@@ -411,11 +818,23 @@ document.getElementById('gridWrap').addEventListener('scroll', () => {
 });
 
 function atualizarTextoIntervalo() {
-  if (!selInicio || !selFim) return;
-  const r1 = Math.min(selInicio.r, selFim.r), r2 = Math.max(selInicio.r, selFim.r);
-  const c1 = Math.min(selInicio.c, selFim.c), c2 = Math.max(selInicio.c, selFim.c);
+  const lim = obterLimitesSelecao();
+  if (!lim) return;
+  const { r1, r2, c1, c2, colsAtivasIdx } = lim;
   document.getElementById('txtIntervalo').value = `${colLetra(c1)}${r1 + 1}:${colLetra(c2)}${r2 + 1}`;
+
+  const lblCols = document.getElementById('lblResumoColunasAtivas');
+  if (lblCols) {
+    const letrasAtivas = colsAtivasIdx.map(colLetra);
+    const puladas = [];
+    for (let c = c1; c <= c2; c++) if (colunasExcluidasSel.has(c)) puladas.push(colLetra(c));
+    lblCols.textContent = puladas.length
+      ? `${letrasAtivas.join(', ')}  (pulando: ${puladas.join(', ')})`
+      : `${colLetra(c1)} até ${colLetra(c2)} (todas incluídas — segure Ctrl e clique numa coluna p/ pular ou adicionar)`;
+  }
+
   aplicarDestaqueVisual();
+  atualizarPreviaAncoraUi();
 }
 
 function atualizarCelulaSobCursor(clientX, clientY) {
@@ -427,14 +846,29 @@ function atualizarCelulaSobCursor(clientX, clientY) {
 }
 
 document.getElementById('tblGrid').addEventListener('mousedown', (e) => {
+  // Clique no cabeçalho da coluna (A, B, C...) -> alterna a coluna se já houver seleção ou com Ctrl
+  if (e.target.tagName === 'TH' && e.target.dataset.colHdr !== undefined) {
+    const colClicada = Number(e.target.dataset.colHdr);
+    window.alternarColunaNoIntervalo(colClicada);
+    return;
+  }
+
   if (e.target.tagName !== 'TD' || e.target.dataset.r === undefined) return;
   const clicada = { r: Number(e.target.dataset.r), c: Number(e.target.dataset.c) };
+
+  // Ctrl + Clique em qualquer célula: adiciona ou remove aquela coluna sem perder a faixa de linhas!
+  if ((e.ctrlKey || e.metaKey) && selInicio && selFim) {
+    window.alternarColunaNoIntervalo(clicada.c);
+    return;
+  }
+
   if (e.shiftKey && selInicio) {
     selFim = clicada;
     atualizarTextoIntervalo();
     return;
   }
   selecionando = true;
+  colunasExcluidasSel.clear();
   selInicio = clicada;
   selFim = { ...clicada };
   atualizarTextoIntervalo();
@@ -571,9 +1005,62 @@ document.getElementById('btnSalvarPreset').addEventListener('click', async () =>
   const expandirLinhas = document.getElementById('chkExpandir').checked;
   const orientacao = document.getElementById('selOrientacao').value;
   if (!nome || !intervalo) return avisar('Preencha o nome do relatório e o intervalo.');
+
+  const lim = obterLimitesSelecao();
+  let colunasAtivas = null;
+  if (lim && colunasExcluidasSel.size > 0) {
+    colunasAtivas = lim.colsAtivasIdx.map(colLetra);
+  }
+
+  let ancoraDinamica = null;
+  const chkAnc = document.getElementById('chkAncoraDinamica');
+  if (chkAnc && chkAnc.checked) {
+    const pares = capturarTextosPrimeiraLinhaSelecao();
+    if (!pares.length) {
+      return avisar('Para usar o Modo Dinâmico (Âncora), selecione uma área cuja primeira linha tenha textos visíveis (ex: cabeçalho da tabela) e mantenha essa primeira linha visível na tela ao salvar.');
+    }
+    const modoFim = document.getElementById('selModoFimAncora').value;
+    const palavraFim = document.getElementById('txtPalavraFimAncora').value.trim() || 'TOTAL';
+    const ocorrencia = Number(document.getElementById('selOcorrenciaAncora').value) || 1;
+    const qtdLinhasFixas = lim ? (lim.r2 - lim.r1 + 1) : 10;
+    ancoraDinamica = {
+      ativo: true,
+      paresCabecalho: pares,
+      textosLinha: pares.map(p => p.texto),
+      modoFim,
+      palavraFim,
+      ocorrencia,
+      qtdLinhasFixas
+    };
+  }
+
+  let filtroLinhas = null;
+  const chkFlt = document.getElementById('chkFiltroLinhasAtivo');
+  if (chkFlt && chkFlt.checked) {
+    // Se o usuário marcou checkboxes na tela mas esqueceu de clicar em "+ Aplicar Regra", aplica automaticamente p/ facilitar!
+    if (!regrasFiltroRascunho.length) {
+      const marcadosAgora = [...document.querySelectorAll('.chkValUnicoFiltro:checked')];
+      const extraAgora = (document.getElementById('txtValorExtraFiltro')?.value || '').trim();
+      const opAgora = document.getElementById('selOperadorFiltro')?.value;
+      if (marcadosAgora.length || extraAgora || ['vazio', 'nao_vazio', 'num_negativo', 'num_positivo', 'num_zero', 'num_nao_zero'].includes(opAgora)) {
+        window.adicionarOuAtualizarRegraFiltro();
+      }
+    }
+    if (!regrasFiltroRascunho.length) {
+      return avisar('Você ativou "Filtrar linhas deste relatório", mas não selecionou nenhum valor. Marque os valores desejados (ex: Ativo) ou desmarque a opção de filtro.');
+    }
+    filtroLinhas = {
+      ativo: true,
+      regras: JSON.parse(JSON.stringify(regrasFiltroRascunho)),
+      ignorarOcultasOriginais: document.getElementById('chkIgnorarFiltroSalvo')?.checked !== false,
+      manterLinhaTotal: !!document.getElementById('chkManterLinhaTotalFiltro')?.checked,
+      acaoSeVazio: document.getElementById('selAcaoFiltroVazio')?.value || 'pular'
+    };
+  }
+
   configAtual = await ipcRenderer.invoke('salvar-preset', {
     arquivoId: arq.id,
-    preset: { nome, aba, intervalo, temCabecalho, expandirLinhas, orientacao }
+    preset: { nome, aba, intervalo, temCabecalho, expandirLinhas, orientacao, colunasAtivas, ancoraDinamica, filtroLinhas }
   });
   document.getElementById('txtNomePreset').value = '';
   renderizarPresets(getArquivoAtivo());

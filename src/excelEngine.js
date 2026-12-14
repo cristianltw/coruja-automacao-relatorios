@@ -207,6 +207,36 @@ function lerFatiasLinhas(nomeAba, linhaInicio = 0, qtdLinhas = 45, totalColsRend
   return chamarWorker('fatia', { nomeAba, linhaInicio, qtdLinhas, totalColsRender });
 }
 
+function obterValoresUnicosColuna(params) {
+  return chamarWorker('valores_coluna', params);
+}
+
+function compactarFaixasLinhasExcel(numerosLinhas = []) {
+  if (!Array.isArray(numerosLinhas) || !numerosLinhas.length) return [];
+  const ord = [...new Set(numerosLinhas.map(Number).filter(n => n > 0))].sort((a, b) => a - b);
+  const faixas = [];
+  let ini = ord[0], fim = ord[0];
+  for (let i = 1; i < ord.length; i++) {
+    if (ord[i] === fim + 1) {
+      fim = ord[i];
+    } else {
+      faixas.push(`${ini}:${fim}`);
+      ini = fim = ord[i];
+    }
+  }
+  faixas.push(`${ini}:${fim}`);
+  // Agrupa em lotes de até ~220 caracteres (limite seguro do ws.Range("12:15,18:20") no Excel COM)
+  const lotesRange = [];
+  let atual = '';
+  for (const fx of faixas) {
+    if (!atual) atual = fx;
+    else if (atual.length + 1 + fx.length <= 220) atual += ',' + fx;
+    else { lotesRange.push(atual); atual = fx; }
+  }
+  if (atual) lotesRange.push(atual);
+  return lotesRange;
+}
+
 function criarPastaLote() {
   const agora = new Date();
   const pad = (n) => String(n).padStart(2, '0');
@@ -216,8 +246,17 @@ function criarPastaLote() {
   return pasta;
 }
 
-function extrairIntervaloEAuditar(caminhoArquivo, nomeAba, intervalo, expandirLinhas = false) {
-  return chamarWorker('auditar', { caminhoArquivo, nomeAba, intervalo, expandirLinhas });
+function extrairIntervaloEAuditar(caminhoArquivo, nomeAba, intervalo, expandirLinhas = false, opcoesExtras = {}) {
+  return chamarWorker('auditar', {
+    caminhoArquivo,
+    nomeAba,
+    intervalo,
+    expandirLinhas,
+    temCabecalho: opcoesExtras.temCabecalho !== false,
+    colunasAtivas: opcoesExtras.colunasAtivas || null,
+    ancoraDinamica: opcoesExtras.ancoraDinamica || null,
+    filtroLinhas: opcoesExtras.filtroLinhas || null
+  });
 }
 
 function exportarPdfsNativosExcel(caminhoCopia, itensExportacao, onProgress = null) {
@@ -232,6 +271,9 @@ function exportarPdfsNativosExcel(caminhoCopia, itensExportacao, onProgress = nu
       intervaloFinal: it.intervaloFinal,
       linhaCabecalho: it.linhaCabecalho || 0,
       paisagem: !!it.paisagem,
+      colunasOcultarTemp: Array.isArray(it.colunasOcultarTemp) ? it.colunasOcultarTemp : [],
+      faixasLinhasOcultar: compactarFaixasLinhasExcel(it.linhasOcultarTemp || []),
+      faixasLinhasExibir: compactarFaixasLinhasExcel(it.linhasExibirTemp || []),
       arquivoPdf: it.arquivoPdf,
       caminhoPdf: it.caminhoPdf
     }));
@@ -263,18 +305,96 @@ try {
     $idx++
     Write-Output ('PROGRESS:ITEM:' + $idx + '/' + $tot + ':' + $item.arquivoPdf)
     $ws = $wb.Worksheets.Item($item.aba)
-    $ws.PageSetup.PrintArea = $item.intervaloFinal
-    if ($item.linhaCabecalho -gt 0) {
-      $lin = $item.linhaCabecalho
-      $ws.PageSetup.PrintTitleRows = '$' + $lin + ':$' + $lin
-    } else {
-      $ws.PageSetup.PrintTitleRows = ''
+
+    $excel.ScreenUpdating = $false
+    $estadoAnteriorCols = @{}
+    if ($null -ne $item.colunasOcultarTemp) {
+      foreach ($colLetra in @($item.colunasOcultarTemp)) {
+        $sCol = [string]$colLetra
+        if ($sCol.Trim().Length -gt 0) {
+          $rngCol = $ws.Columns.Item($sCol)
+          $estadoAnteriorCols[$sCol] = [bool]$rngCol.Hidden
+          $rngCol.Hidden = $true
+        }
+      }
     }
-    $ws.PageSetup.Zoom = $false
-    $ws.PageSetup.FitToPagesWide = 1
-    $ws.PageSetup.FitToPagesTall = $false
-    $ws.PageSetup.Orientation = if ($item.paisagem) { 2 } else { 1 }
-    $ws.ExportAsFixedFormat(0, $item.caminhoPdf)
+
+    if ($null -ne $item.faixasLinhasExibir) {
+      foreach ($fx in @($item.faixasLinhasExibir)) {
+        $sFx = [string]$fx
+        if ($sFx.Trim().Length -gt 0) { $ws.Range($sFx).EntireRow.Hidden = $false }
+      }
+    }
+    if ($null -ne $item.faixasLinhasOcultar) {
+      foreach ($fx in @($item.faixasLinhasOcultar)) {
+        $sFx = [string]$fx
+        if ($sFx.Trim().Length -gt 0) { $ws.Range($sFx).EntireRow.Hidden = $true }
+      }
+    }
+
+    try {
+      $ws.PageSetup.PrintArea = $item.intervaloFinal
+      if ($item.linhaCabecalho -gt 0) {
+        $lin = $item.linhaCabecalho
+        $ws.PageSetup.PrintTitleRows = '$' + $lin + ':$' + $lin
+      } else {
+        $ws.PageSetup.PrintTitleRows = ''
+      }
+      $ws.PageSetup.Zoom = $false
+      $ws.PageSetup.FitToPagesWide = 1
+      $ws.PageSetup.FitToPagesTall = $false
+      $ws.PageSetup.Orientation = if ($item.paisagem) { 2 } else { 1 }
+      $ws.ExportAsFixedFormat(0, $item.caminhoPdf)
+    } finally {
+      if ($null -ne $item.faixasLinhasOcultar) {
+        foreach ($fx in @($item.faixasLinhasOcultar)) {
+          $sFx = [string]$fx
+          if ($sFx.Trim().Length -gt 0) { $ws.Range($sFx).EntireRow.Hidden = $false }
+        }
+      }
+      if ($null -ne $item.faixasLinhasExibir) {
+        foreach ($fx in @($item.faixasLinhasExibir)) {
+          $sFx = [string]$fx
+          if ($sFx.Trim().Length -gt 0) { $ws.Range($sFx).EntireRow.Hidden = $true }
+        }
+      }
+      foreach ($chave in $estadoAnteriorCols.Keys) {
+        $ws.Columns.Item($chave).Hidden = $estadoAnteriorCols[$chave]
+      }
+      $excel.ScreenUpdating = $true
+    }
+    }
+
+    try {
+      $ws.PageSetup.PrintArea = $item.intervaloFinal
+      if ($item.linhaCabecalho -gt 0) {
+        $lin = $item.linhaCabecalho
+        $ws.PageSetup.PrintTitleRows = '$' + $lin + ':$' + $lin
+      } else {
+        $ws.PageSetup.PrintTitleRows = ''
+      }
+      $ws.PageSetup.Zoom = $false
+      $ws.PageSetup.FitToPagesWide = 1
+      $ws.PageSetup.FitToPagesTall = $false
+      $ws.PageSetup.Orientation = if ($item.paisagem) { 2 } else { 1 }
+      $ws.ExportAsFixedFormat(0, $item.caminhoPdf)
+    } finally {
+      # Restaura linhas e colunas imediatamente para o próximo relatório do mesmo lote (ex: "Ativos" -> "Desativados")
+      if ($item.faixasLinhasOcultar) {
+        foreach ($fx in $item.faixasLinhasOcultar) {
+          if ($fx) { $ws.Range([string]$fx).EntireRow.Hidden = $false }
+        }
+      }
+      if ($item.faixasLinhasExibir) {
+        foreach ($fx in $item.faixasLinhasExibir) {
+          if ($fx) { $ws.Range([string]$fx).EntireRow.Hidden = $true }
+        }
+      }
+      foreach ($chave in $estadoAnteriorCols.Keys) {
+        $ws.Columns.Item($chave).Hidden = $estadoAnteriorCols[$chave]
+      }
+      $excel.ScreenUpdating = $true
+    }
   }
   Write-Output 'OK_EXPORT_PDF_NATIVO'
 } catch {
@@ -480,6 +600,7 @@ module.exports = {
   atualizarCopiaViaExcel,
   carregarWorkbookCache,
   lerFatiasLinhas,
+  obterValoresUnicosColuna,
   criarPastaLote,
   extrairIntervaloEAuditar,
   exportarPdfsNativosExcel,

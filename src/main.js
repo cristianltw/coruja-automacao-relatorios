@@ -1,7 +1,7 @@
 ﻿const { app, BrowserWindow, Tray, Menu, nativeImage, powerSaveBlocker, ipcMain, dialog, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { exec } = require('child_process');
+const { exec, execFile } = require('child_process');
 const excelEngine = require('./excelEngine');
 const whatsappEngine = require('./whatsappEngine');
 
@@ -342,6 +342,10 @@ ipcMain.handle('obter-fatia-linhas', async (event, params) => {
   );
 });
 
+ipcMain.handle('obter-valores-coluna', async (event, params) => {
+  return await excelEngine.obterValoresUnicosColuna(params);
+});
+
 ipcMain.handle('salvar-preset', (event, { arquivoId, preset }) => {
   const cfg = carregarConfig();
   const arq = cfg.arquivos.find(a => a.id === arquivoId);
@@ -397,10 +401,24 @@ async function processarPlanilhaNoLote(arq, presetsAlvo, pastaLote, usarMultiPre
 
   for (const preset of presetsAlvo) {
     const audit = await excelEngine.extrairIntervaloEAuditar(
-      copia, preset.aba, preset.intervalo, preset.expandirLinhas
+      copia,
+      preset.aba,
+      preset.intervalo,
+      preset.expandirLinhas,
+      {
+        temCabecalho: preset.temCabecalho !== false,
+        colunasAtivas: preset.colunasAtivas || null,
+        ancoraDinamica: preset.ancoraDinamica || null,
+        filtroLinhas: preset.filtroLinhas || null
+      }
     );
     if (audit.errosEncontrados.length > 0) {
       throw new Error(`Erros de fórmula em "${arq.nomeArquivo} -> ${preset.nome}": ${audit.errosEncontrados.slice(0, 5).join(', ')}`);
+    }
+
+    // Se o filtro estiver ativo, deu 0 resultados hoje e estiver configurado para "pular", não gera PDF vazio
+    if (audit.filtroAtivo && audit.qtdLinhasDadosAprovadas === 0 && audit.acaoSeVazio === 'pular') {
+      continue;
     }
 
     const colIni = XLSX.utils.encode_col(audit.range.s.c);
@@ -428,12 +446,19 @@ async function processarPlanilhaNoLote(arq, presetsAlvo, pastaLote, usarMultiPre
       intervaloFinal,
       linhaCabecalho: preset.temCabecalho !== false ? linIni : 0,
       paisagem,
+      colunasOcultarTemp: audit.colunasOcultarTemp || [],
+      linhasOcultarTemp: audit.linhasOcultarTemp || [],
+      linhasExibirTemp: audit.linhasExibirTemp || [],
       arquivoPdf,
       caminhoPdf,
       linhas: audit.linhas,
       totalLinhas: audit.linhas.length,
       totalCols: audit.totalCols
     });
+  }
+
+  if (!preparados.length) {
+    return [];
   }
 
   let modoGeracao = 'HTML';
