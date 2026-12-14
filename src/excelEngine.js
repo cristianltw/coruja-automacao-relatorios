@@ -17,7 +17,7 @@ const pendentesWorker = new Map();
 
 function obterWorker() {
   if (!workerInstance) {
-    const workerPath = path.join(__dirname, 'excelWorker.js').replace('app.asar', 'app.asar.unpacked');
+    const workerPath = path.join(__dirname, 'excelWorker.js');
 workerInstance = new Worker(workerPath);
     workerInstance.on('message', ({ id, ok, data, error }) => {
       const prom = pendentesWorker.get(id);
