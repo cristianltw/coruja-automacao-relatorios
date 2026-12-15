@@ -1,6 +1,6 @@
 {
   "name": "coruja-lightway",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Automacao de relatorios Excel para PDF e WhatsApp - LightWay",
   "main": "src/main.js",
   "scripts": {
