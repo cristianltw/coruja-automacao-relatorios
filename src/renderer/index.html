@@ -6,6 +6,9 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <!-- CONTAINER DE NOTIFICAÇÕES FLUTUANTES (TOASTS) -->
+  <div class="toast-container" id="toastContainer"></div>
+
   <!-- MODAL DE LOADING COM PORCENTAGEM, CRONÔMETRO E CANCELAMENTO -->
   <div class="loading-overlay" id="loadingOverlay">
     <div class="loading-box">
@@ -21,22 +24,28 @@
         <span id="loadingPct">0%</span>
         <span id="loadingTempo">Tempo decorrido: 00:00</span>
       </div>
-      <div style="margin-top: 14px; text-align: right;">
-        <button type="button" class="danger" id="btnCancelarOperacaoAtual" onclick="solicitarCancelamentoOperacao()">✋ Cancelar Operação</button>
+      <div style="margin-top: 16px; display: flex; justify-content: flex-end;">
+        <button type="button" class="danger" id="btnCancelarOperacaoAtual" onclick="solicitarCancelamentoOperacao()">
+          <svg class="ico sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+          Cancelar Operação
+        </button>
       </div>
     </div>
   </div>
 
   <!-- MODAL DE DESLIGAMENTO SEGURO -->
   <div class="loading-overlay" id="shutdownOverlay" style="background: rgba(127, 29, 29, 0.78);">
-    <div class="loading-box" style="border: 2px solid #dc2626; text-align: center;">
-      <div style="font-size: 17px; font-weight: 700; color: #dc2626; margin-bottom: 8px;">⚠️ Desligamento Automático Agendado</div>
-      <div style="font-size: 13.5px; color: var(--text-muted); margin-bottom: 14px;">
+    <div class="loading-box" style="border: 2px solid var(--danger); text-align: center;">
+      <div style="display: inline-flex; width: 48px; height: 48px; border-radius: 50%; background: var(--danger-bg); color: var(--danger); align-items: center; justify-content: center; margin-bottom: 10px;">
+        <svg class="ico lg" viewBox="0 0 24 24"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+      </div>
+      <div style="font-size: 17px; font-weight: 700; color: var(--danger); margin-bottom: 8px;">Desligamento Automático Agendado</div>
+      <div style="font-size: 13px; color: var(--text-muted); margin-bottom: 14px;">
         A rotina foi concluída com sucesso e nenhum documento Office está aberto. O computador será desligado em:
       </div>
-      <div id="lblSegundosShutdown" style="font-size: 40px; font-weight: 800; color: #dc2626; margin-bottom: 16px;">60s</div>
-      <button class="danger" id="btnCancelarShutdown" style="padding: 11px 20px; font-size: 14px; font-weight: 700; width: 100%;">
-        ✋ CANCELAR DESLIGAMENTO (Continuar usando o PC)
+      <div id="lblSegundosShutdown" style="font-size: 40px; font-weight: 800; color: var(--danger); margin-bottom: 16px;">60s</div>
+      <button class="danger lg" id="btnCancelarShutdown" style="width: 100%; font-weight: 700;">
+        CANCELAR DESLIGAMENTO (Continuar usando o PC)
       </button>
     </div>
   </div>
@@ -45,56 +54,97 @@
   <div class="help-backdrop" id="helpBackdrop" onclick="fecharAjuda()"></div>
   <aside class="help-drawer" id="helpDrawer">
     <div class="help-header">
-      <strong id="helpTitulo" style="font-size: 15px;">Como usar esta tela</strong>
-      <button class="ghost sm" onclick="fecharAjuda()">✕ Fechar</button>
+      <div style="display:flex; align-items:center; gap:8px;">
+        <svg class="ico" style="color:var(--primary);" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        <strong id="helpTitulo" style="font-size: 14.5px;">Como usar esta tela</strong>
+      </div>
+      <button class="ghost sm" onclick="fecharAjuda()">Fechar</button>
     </div>
     <div class="help-body" id="helpConteudo"></div>
   </aside>
 
-  <!-- MENU LATERAL -->
-  <aside class="sidebar">
-    <div class="sidebar-brand">
-      <svg width="36" height="36" viewBox="0 0 200 200" fill="none">
-        <path d="M 42 152 A 76 76 0 1 1 68 171" stroke="#38bdf8" stroke-width="11" stroke-linecap="round" />
-        <path d="M 48 68 C 66 88, 90 94, 114 98 C 94 106, 68 102, 48 68 Z" fill="#f8fafc" />
-        <path d="M 56 98 C 74 110, 96 114, 118 114 C 98 124, 72 122, 56 98 Z" fill="#f8fafc" />
-        <path d="M 118 68 L 128 52 L 136 66 C 145 64, 154 67, 160 74 L 168 62 L 165 80 C 171 92, 168 112, 152 124 C 138 134, 124 138, 116 148 C 118 130, 114 114, 114 96 Z" fill="#e2e8f0" />
-        <circle cx="136" cy="88" r="4" fill="#38bdf8" />
-        <circle cx="156" cy="88" r="4" fill="#38bdf8" />
-      </svg>
-      <div>
+  <!-- MENU LATERAL RETRÁTIL -->
+  <aside class="sidebar" id="appSidebar">
+    <div class="sidebar-brand" title="Coruja — LightWay Suite">
+      <div style="width: 38px; height: 38px; display: flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0;">
+        <img src="../../assets/logo.png" alt="Coruja" style="width: 100%; height: 100%; object-fit: contain; transform: scale(1.85); filter: drop-shadow(0 2px 6px rgba(56, 189, 248, 0.25));" />
+      </div>
+      <div class="brand-text">
         <h1>CORUJA</h1>
-        <span>LightWay Suite</span>
+        <span>LightWay</span>
       </div>
     </div>
 
+    <div class="sidebar-section-lbl">Módulos</div>
     <nav class="sidebar-nav">
-      <button class="side-btn active" id="navDashboard" onclick="irParaPagina('dashboard')">📊 Visão Geral (Início)</button>
-      <button class="side-btn" id="navRelatorios" onclick="irParaPagina('relatorios')">📑 Planilhas & Relatórios</button>
-      <button class="side-btn" id="navWhatsapp" onclick="irParaPagina('whatsapp')">💬 WhatsApp & Contatos</button>
-      <button class="side-btn" id="navAgendamento" onclick="irParaPagina('agendamento')">⏰ Agendamento & Rotina</button>
-      <button class="side-btn" id="navConfig" onclick="irParaPagina('config')">⚙️ Sistema & Armazenamento</button>
+      <button class="side-btn active" id="navDashboard" onclick="irParaPagina('dashboard')" title="Visão Geral (Início)">
+        <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+        <span class="side-label">Visão Geral</span>
+      </button>
+      <button class="side-btn" id="navRelatorios" onclick="irParaPagina('relatorios')" title="Planilhas & Relatórios">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg>
+        <span class="side-label">Planilhas & Relatórios</span>
+      </button>
+      <button class="side-btn" id="navWhatsapp" onclick="irParaPagina('whatsapp')" title="WhatsApp & Contatos">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+        <span class="side-label">WhatsApp & Contatos</span>
+      </button>
+      <button class="side-btn" id="navAgendamento" onclick="irParaPagina('agendamento')" title="Agendamento & Rotina">
+        <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+        <span class="side-label">Agendamento & Rotina</span>
+      </button>
+      <button class="side-btn" id="navConfig" onclick="irParaPagina('config')" title="Sistema & Armazenamento">
+        <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span class="side-label">Sistema & Arquivos</span>
+      </button>
     </nav>
 
     <div class="sidebar-footer">
-      <div class="wa-pill" onclick="irParaPagina('whatsapp')" style="cursor:pointer;" title="Clique para gerenciar o WhatsApp">
+      <div class="wa-pill" onclick="irParaPagina('whatsapp')" style="cursor:pointer;" title="Clique para gerenciar a conexão do WhatsApp">
         <span class="dot" id="dotWaSide"></span>
         <span id="txtWaSide">WhatsApp Desconectado</span>
       </div>
-      <div style="font-size:11px; color:#64748b; text-align:center;">Coruja v1.0 • LightWay</div>
+      <div class="sidebar-version">Coruja v1.2 • LightWay</div>
     </div>
   </aside>
 
   <!-- ÁREA DE TRABALHO -->
   <div class="workspace">
+    <!-- BARRA SUPERIOR FINA UNIFICADA -->
     <header class="topbar">
-      <div class="topbar-title">
-        <h2 id="lblTituloPagina">Visão Geral</h2>
-        <p id="lblSubtituloPagina">Resumo operacional da automação de relatórios</p>
+      <div class="topbar-left">
+        <button type="button" class="icon-btn" id="btnToggleSidebar" onclick="alternarMenuLateral()" title="Recolher ou expandir menu lateral (Ctrl + B)">
+          <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+        </button>
+        <div class="topbar-title">
+          <h2 id="lblTituloPagina">Visão Geral</h2>
+          <p id="lblSubtituloPagina">Resumo operacional da automação de relatórios</p>
+        </div>
       </div>
+
+      <!-- ABAS HORIZONTAIS FINAS DE NAVEGAÇÃO RÁPIDA -->
+      <nav class="topnav-tabs" aria-label="Navegação rápida">
+        <button type="button" class="topnav-tab active" data-top-nav="dashboard" onclick="irParaPagina('dashboard')">Início</button>
+        <button type="button" class="topnav-tab" data-top-nav="relatorios" onclick="irParaPagina('relatorios')">Planilhas</button>
+        <button type="button" class="topnav-tab" data-top-nav="whatsapp" onclick="irParaPagina('whatsapp')">WhatsApp</button>
+        <button type="button" class="topnav-tab" data-top-nav="agendamento" onclick="irParaPagina('agendamento')">Agendador</button>
+        <button type="button" class="topnav-tab" data-top-nav="config" onclick="irParaPagina('config')">Sistema</button>
+      </nav>
+
       <div class="topbar-actions">
-        <button class="ghost sm" id="btnTema" onclick="alternarTema()">🌙 Modo Escuro</button>
-        <button class="sm" onclick="abrirAjuda()">❓ Como usar esta tela</button>
+        <div class="status-chip" onclick="irParaPagina('whatsapp')" title="Status da sessão do WhatsApp">
+          <span class="dot" id="dotWaTop"></span>
+          <span id="txtWaTop">WhatsApp</span>
+        </div>
+        <div class="status-chip" onclick="irParaPagina('agendamento')" title="Horário do agendador automático">
+          <svg class="ico sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 15 14"/></svg>
+          <span id="txtAgTop">Off</span>
+        </div>
+        <button type="button" class="ghost sm" id="btnTema" onclick="alternarTema()" title="Alternar entre Modo Claro e Escuro">Modo Escuro</button>
+        <button type="button" class="ghost sm" onclick="abrirAjuda()" title="Abrir guia contextual desta tela">
+          <svg class="ico sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          Ajuda
+        </button>
       </div>
     </header>
 
@@ -103,113 +153,281 @@
       <!-- PÁGINA 1: DASHBOARD -->
       <section class="page-section active" id="pageDashboard">
         <div class="kpi-grid">
-          <div class="kpi-card">
-            <div class="kpi-label">Planilhas Ativas</div>
+          <div class="kpi-card" onclick="irParaPagina('relatorios'); irParaEtapaRel(1);" title="Clique para gerenciar as planilhas vinculadas">
+            <div class="kpi-top">
+              <div class="kpi-label">Planilhas Ativas</div>
+              <div class="kpi-badge-ico">
+                <svg class="ico sm" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+              </div>
+            </div>
             <div class="kpi-val" id="kpiPlanilhas">0</div>
-            <div class="kpi-sub">Vinculadas na rotina global</div>
+            <div class="kpi-sub">Incluídas na rotina global</div>
           </div>
-          <div class="kpi-card">
-            <div class="kpi-label">Relatórios Marcados</div>
+
+          <div class="kpi-card" onclick="irParaPagina('relatorios'); irParaEtapaRel(3);" title="Clique para ver os relatórios prontos para emissão">
+            <div class="kpi-top">
+              <div class="kpi-label">Relatórios Ativos</div>
+              <div class="kpi-badge-ico">
+                <svg class="ico sm" viewBox="0 0 24 24"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+              </div>
+            </div>
             <div class="kpi-val" id="kpiRelatorios">0</div>
             <div class="kpi-sub">Prontos para geração em lote</div>
           </div>
-          <div class="kpi-card">
-            <div class="kpi-label">Contatos Ativos</div>
+
+          <div class="kpi-card" onclick="irParaPagina('whatsapp')" title="Clique para configurar os destinatários do WhatsApp">
+            <div class="kpi-top">
+              <div class="kpi-label">Contatos Ativos</div>
+              <div class="kpi-badge-ico">
+                <svg class="ico sm" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+              </div>
+            </div>
             <div class="kpi-val" id="kpiContatos">0</div>
             <div class="kpi-sub">Destinatários no WhatsApp</div>
           </div>
-          <div class="kpi-card">
-            <div class="kpi-label">Agendador Diário</div>
-            <div class="kpi-val" id="kpiAgendador" style="font-size:20px;">Desativado</div>
+
+          <div class="kpi-card" onclick="irParaPagina('agendamento')" title="Clique para programar o disparo diário">
+            <div class="kpi-top">
+              <div class="kpi-label">Agendador Diário</div>
+              <div class="kpi-badge-ico">
+                <svg class="ico sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+              </div>
+            </div>
+            <div class="kpi-val" id="kpiAgendador" style="font-size:21px;">Desativado</div>
             <div class="kpi-sub" id="kpiAgendadorSub">Configure em Agendamento</div>
           </div>
         </div>
 
         <div class="card">
-          <h3>🚀 Ações Rápidas</h3>
-          <div class="row">
-            <button class="purple" onclick="executarRotinaCompletaDashboard()">🚀 Executar Rotina Completa (Gerar + Enviar WhatsApp)</button>
-            <button class="ok" onclick="irParaPagina('relatorios'); irParaEtapaRel(3);">📄 Ir para Emissão & Envio de Lote</button>
-            <button class="sec" onclick="irParaPagina('relatorios'); irParaEtapaRel(1);">➕ Vincular ou Mapear Planilha</button>
-            <button class="ghost" onclick="irParaPagina('whatsapp')">💬 Gerenciar Contatos & QR Code</button>
+          <div class="card-header">
+            <div class="card-header-left">
+              <div class="card-icon">
+                <svg class="ico" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              </div>
+              <div>
+                <h3>Central de Operações Rápidas</h3>
+                <p class="card-sub">Dispare a rotina completa em um clique ou navegue diretamente para uma tarefa específica</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="action-cards-grid">
+            <button type="button" class="action-tile hero" onclick="executarRotinaCompletaDashboard()">
+              <div class="action-tile-ico">
+                <svg class="ico lg" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+              </div>
+              <div>
+                <span class="action-tile-title">Executar Rotina Completa Agora</span>
+                <span class="action-tile-desc">Gera os PDFs de todas as planilhas ativas e distribui no WhatsApp</span>
+              </div>
+            </button>
+
+            <button type="button" class="action-tile" onclick="irParaPagina('relatorios'); irParaEtapaRel(3);">
+              <div class="action-tile-ico">
+                <svg class="ico lg" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><polyline points="9 15 12 18 15 15"/></svg>
+              </div>
+              <div>
+                <span class="action-tile-title">Emissão & Fila de Envio</span>
+                <span class="action-tile-desc">Gerar relatórios avulsos, conferir PDFs ou anexar arquivos do PC</span>
+              </div>
+            </button>
+
+            <button type="button" class="action-tile" onclick="irParaPagina('relatorios'); irParaEtapaRel(1);">
+              <div class="action-tile-ico">
+                <svg class="ico lg" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>
+              </div>
+              <div>
+                <span class="action-tile-title">Vincular ou Mapear Planilha</span>
+                <span class="action-tile-desc">Adicionar novo Excel, configurar âncora 2D, colunas e filtros</span>
+              </div>
+            </button>
+
+            <button type="button" class="action-tile" onclick="irParaPagina('whatsapp')">
+              <div class="action-tile-ico">
+                <svg class="ico lg" viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+              </div>
+              <div>
+                <span class="action-tile-title">Destinatários & Conexão WhatsApp</span>
+                <span class="action-tile-desc">Gerenciar QR Code, mensagem de abertura e roteamento por pessoa</span>
+              </div>
+            </button>
           </div>
         </div>
 
         <div class="card">
-          <h3>📋 Status da Última Execução Automática</h3>
-          <div class="status" id="dashUltimaExec">Nenhuma rotina automática executada ainda.</div>
+          <div class="card-header" style="margin-bottom: 10px; padding-bottom: 10px;">
+            <div class="card-header-left">
+              <div class="card-icon">
+                <svg class="ico" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+              </div>
+              <div>
+                <h3>Diagnóstico da Última Execução Automática</h3>
+                <p class="card-sub">Registro mais recente processado pelo agendador ou disparo completo</p>
+              </div>
+            </div>
+          </div>
+          <div class="status" id="dashUltimaExec" style="margin-top:0;">Nenhuma rotina automática executada ainda.</div>
         </div>
       </section>
 
-      <!-- PÁGINA 2: PLANILHAS & RELATÓRIOS (FLUXO POR ETAPAS 1 -> 2 -> 3) -->
+      <!-- PÁGINA 2: PLANILHAS & RELATÓRIOS (WIZARD 3 ETAPAS) -->
       <section class="page-section" id="pageRelatorios">
-        <div class="stepper">
-          <button class="step-tab active" id="stepBtn1" onclick="irParaEtapaRel(1)"><span class="step-num">1</span> Planilha & Opções</button>
-          <button class="step-tab" id="stepBtn2" onclick="irParaEtapaRel(2)"><span class="step-num">2</span> Prévia & Mapeamento</button>
-          <button class="step-tab" id="stepBtn3" onclick="irParaEtapaRel(3)"><span class="step-num">3</span> Emissão & Envio do Lote</button>
-        </div>
+        <div class="stepper-bar">
+          <div class="stepper">
+            <button class="step-tab active" id="stepBtn1" onclick="irParaEtapaRel(1)">
+              <span class="step-num">1</span>
+              <span>Planilha & Opções</span>
+            </button>
+            <button class="step-tab" id="stepBtn2" onclick="irParaEtapaRel(2)">
+              <span class="step-num">2</span>
+              <span>Prévia & Mapeamento</span>
+            </button>
+            <button class="step-tab" id="stepBtn3" onclick="irParaEtapaRel(3)">
+              <span class="step-num">3</span>
+              <span>Emissão & Envio</span>
+            </button>
+          </div>
 
-        <!-- RESUMO FIXO DO QUE JÁ FOI PREENCHIDO -->
-        <div class="resumo-etapas" id="resumoEtapasRel">
-          <span><strong>Planilha ativa:</strong> <span id="resPlanilha">-</span></span>
-          <span><strong>Relatórios salvos:</strong> <span id="resQtdPresets">0</span></span>
-          <span><strong>Na fila de envio:</strong> <span id="resQtdLote">0 PDF(s)</span></span>
+          <div class="resumo-etapas" id="resumoEtapasRel">
+            <span class="resumo-badge"><strong>Ativa:</strong> <span id="resPlanilha">-</span></span>
+            <span class="resumo-badge"><strong>Salvos:</strong> <span id="resQtdPresets">0</span></span>
+            <span class="resumo-badge"><strong>Fila:</strong> <span id="resQtdLote">0 PDF(s)</span></span>
+          </div>
         </div>
 
         <!-- ETAPA 1 -->
         <div id="etapaRel1">
           <div class="card">
-            <h3>1. Selecionar ou Vincular Planilha Excel</h3>
-            <div class="row">
-              <select id="selArquivo" style="flex:1; min-width:300px;"></select>
-              <button id="btnCarregar">Carregar Prévia →</button>
-              <button class="sec" id="btnNovoArquivo">+ Vincular Nova</button>
-              <button class="danger" id="btnRemoverArquivo">Remover</button>
+            <div class="card-header">
+              <div class="card-header-left">
+                <div class="card-icon">
+                  <svg class="ico" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                </div>
+                <div>
+                  <h3>1. Biblioteca de Planilhas Vinculadas</h3>
+                  <p class="card-sub">Clique em um cartão abaixo para ativar a planilha — o Coruja opera em cópia isolada sem alterar o arquivo original</p>
+                </div>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button class="sec" id="btnNovoArquivo">
+                  <svg class="ico sm" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                  Vincular Nova Planilha
+                </button>
+                <button class="lg" id="btnCarregar">
+                  Carregar Prévia & Mapear
+                  <svg class="ico sm" viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+                </button>
+              </div>
             </div>
-            <div class="row" style="gap: 18px; margin-top: 6px;">
-              <label style="cursor:pointer;"><input type="checkbox" id="chkAtivoGlobal" checked /> <strong>Incluir na Rotina Global / Agendada</strong></label>
-              <label style="cursor:pointer;"><input type="checkbox" id="chkFormatoOriginal" checked /> Manter formatação e larguras originais do Excel</label>
-              <label style="cursor:pointer;"><input type="checkbox" id="chkAtualizar" /> Atualizar Power Query / Fórmulas antes de gerar</label>
+
+            <!-- Select mantido oculto para total compatibilidade com os eventos existentes -->
+            <select id="selArquivo" style="display:none;"></select>
+
+            <!-- GALERIA DE CARTÕES DAS PLANILHAS JÁ IMPORTADAS -->
+            <div id="galeriaPlanilhas" class="workbook-grid" style="margin-top:0; margin-bottom:16px;"></div>
+
+            <div style="font-size:12px; font-weight:700; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:8px;">
+              Preferências da Planilha Selecionada
             </div>
+            <div class="grid-3col" style="margin-bottom: 12px;">
+              <label class="option-card">
+                <div class="option-card-text">
+                  <strong>Incluir na Rotina Global</strong>
+                  <span>Processa esta planilha nos disparos agendados e no botão geral</span>
+                </div>
+                <input type="checkbox" class="switch-input" id="chkAtivoGlobal" checked />
+              </label>
+
+              <label class="option-card">
+                <div class="option-card-text">
+                  <strong>Formato Original do Excel</strong>
+                  <span>Preserva cores, bordas, fontes e larguras exatas das colunas</span>
+                </div>
+                <input type="checkbox" class="switch-input" id="chkFormatoOriginal" checked />
+              </label>
+
+              <label class="option-card">
+                <div class="option-card-text">
+                  <strong>Atualizar Power Query / Fórmulas</strong>
+                  <span>Abre o Excel em 2º plano para recalcular conexões antes do PDF</span>
+                </div>
+                <input type="checkbox" class="switch-input" id="chkAtualizar" />
+              </label>
+            </div>
+
             <div class="status" id="statusArquivo">Vincule ou selecione uma planilha para começar.</div>
-            <div class="row" style="justify-content: flex-end; margin-top: 12px; margin-bottom: 0;">
-              <button class="ghost sm" onclick="irParaEtapaRel(3)">Já tenho relatórios mapeados → Ir para Emissão (Etapa 3)</button>
+
+            <div class="card-footer">
+              <button class="danger" id="btnRemoverArquivo">Remover Planilha Selecionada</button>
+              <button class="sec" onclick="irParaEtapaRel(3)">
+                Ir direto para Emissão & Envio (Etapa 3) →
+              </button>
             </div>
+          </div>
+
+          <!-- CARD INFERIOR PREENCHENDO O ESPAÇO COM OS RELATÓRIOS JÁ SALVOS DA PLANILHA ATIVA -->
+          <div class="card" id="cardResumoPresetsEtapa1">
+            <div class="card-header" style="margin-bottom:10px; padding-bottom:10px;">
+              <div class="card-header-left">
+                <div class="card-icon">
+                  <svg class="ico" viewBox="0 0 24 24"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+                </div>
+                <div>
+                  <h3>Relatórios Já Mapeados Nesta Planilha</h3>
+                  <p class="card-sub">Visão rápida das pré-definições salvas — atalho direto para emitir ou adicionar novos mapas</p>
+                </div>
+              </div>
+              <button class="sec sm" onclick="irParaEtapaRel(3)">Gerenciar na Etapa 3 →</button>
+            </div>
+            <div id="listaPresetsResumoEtapa1"></div>
           </div>
         </div>
 
         <!-- ETAPA 2 -->
         <div id="etapaRel2" style="display:none;">
-          <div class="card" id="cardPrevia">
-            <h3>2. Prévia da Planilha & Mapeamento de Intervalo</h3>
-            <div class="row">
-              <label>Aba: <select id="selAba"></select></label>
-              <span class="meta-dim" id="lblDimensoes">-</span>
-              <label style="background:var(--bg-subtle); padding:5px 9px; border:1px solid var(--border-strong); border-radius:6px; cursor:pointer; font-size:12.5px;">
-                <input type="checkbox" id="chkMostrarOcultas" /> <span id="lblMostrarOcultas">Mostrar colunas/linhas ocultas</span>
-              </label>
-              <label>Linha: <input type="number" id="numLinhaIni" value="1" min="1" style="width:76px;" /></label>
-              <label>Col: <input type="text" id="txtColIni" value="A" style="width:52px; text-transform:uppercase;" /></label>
-              <button class="sec sm" id="btnIrJanela">Ir</button>
+          <div class="card" id="cardPrevia" style="padding: 15px 18px;">
+            <div class="toolbar-strip" style="justify-content: space-between;">
+              <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px;">
+                <label class="field-inline">Aba: <select id="selAba" style="min-width:150px; font-weight:600;"></select></label>
+                <span class="meta-dim" id="lblDimensoes">-</span>
+                <label class="field-inline" style="background:var(--bg-surface); padding:5px 10px; border:1px solid var(--border); border-radius:7px; cursor:pointer; font-weight:500;">
+                  <input type="checkbox" id="chkMostrarOcultas" />
+                  <span id="lblMostrarOcultas">Mostrar ocultas</span>
+                </label>
+              </div>
+              <div style="display:flex; align-items:center; gap:6px;">
+                <label class="field-inline">Ir p/ Lin: <input type="number" id="numLinhaIni" value="1" min="1" style="width:70px; height:32px;" /></label>
+                <label class="field-inline">Col: <input type="text" id="txtColIni" value="A" style="width:48px; height:32px; text-transform:uppercase;" /></label>
+                <button class="sec sm" id="btnIrJanela">Localizar</button>
+              </div>
             </div>
-            <div class="row">
-              <label>Intervalo: <input type="text" id="txtIntervalo" placeholder="Ex: A1:F50" style="width:115px;" /></label>
-              <label style="cursor:pointer;"><input type="checkbox" id="chkCabecalho" checked /> 1ª linha é cabeçalho</label>
-              <label style="cursor:pointer;"><input type="checkbox" id="chkExpandir" /> Expandir até o fim</label>
-              <label>Orientação:
+
+            <div class="toolbar-strip" style="background: var(--bg-surface);">
+              <label class="field-inline">Intervalo: <input type="text" id="txtIntervalo" placeholder="Ex: A1:F50" style="width:115px; font-weight:700;" /></label>
+              <label class="field-inline" style="cursor:pointer; font-weight:500;"><input type="checkbox" id="chkCabecalho" checked /> 1ª linha é cabeçalho</label>
+              <label class="field-inline" style="cursor:pointer; font-weight:500;"><input type="checkbox" id="chkExpandir" /> Expandir até o fim</label>
+              <label class="field-inline">Orientação:
                 <select id="selOrientacao">
                   <option value="auto">Automática</option>
                   <option value="paisagem">Paisagem</option>
                   <option value="retrato">Retrato</option>
                 </select>
               </label>
-              <label>Nome: <input type="text" id="txtNomePreset" placeholder="Ex: Estoque Diário" style="width:165px;" /></label>
-              <button class="ok" id="btnSalvarPreset">Salvar Relatório</button>
+              <div style="margin-left:auto; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <input type="text" id="txtNomePreset" placeholder="Nome do relatório (Ex: Estoque Ativo)" style="width:230px;" />
+                <button class="ok" id="btnSalvarPreset">
+                  <svg class="ico sm" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+                  Salvar Relatório
+                </button>
+              </div>
             </div>
+
+            <!-- O painel #boxMapeamentoDinamico (Colunas Ctrl + Âncora 2D + Filtros) é inserido aqui pelo app.js antes de #gridWrap -->
             <div class="grid-wrap" id="gridWrap"><table class="excel" id="tblGrid"></table></div>
-            <div class="row" style="justify-content: space-between; margin-top: 12px; margin-bottom: 0;">
-              <button class="ghost sm" onclick="irParaEtapaRel(1)">← Voltar à Planilha</button>
-              <button class="ok sm" onclick="irParaEtapaRel(3)">Avançar para Emissão & Envio →</button>
+
+            <div class="card-footer">
+              <button class="ghost" onclick="irParaEtapaRel(1)">← Voltar para Planilha & Opções</button>
+              <button class="ok" onclick="irParaEtapaRel(3)">Avançar para Emissão & Envio →</button>
             </div>
           </div>
         </div>
@@ -217,22 +435,45 @@
         <!-- ETAPA 3 -->
         <div id="etapaRel3" style="display:none;">
           <div class="card">
-            <h3>3. Relatórios Mapeados & Emissão de Lote</h3>
-            <div class="row">
-              <button class="ok" id="btnGerarLote">Gerar PDFs Desta Planilha</button>
-              <button class="purple" id="btnGerarGlobal">Gerar TODAS as Planilhas Ativas</button>
-              <button class="sec" id="btnAnexarPdfPronto">📎 + Incluir PDF Pronto do PC</button>
-              <button class="ghost" id="btnAbrirPastaGeral">📁 Pasta de PDFs</button>
+            <div class="card-header">
+              <div class="card-header-left">
+                <div class="card-icon">
+                  <svg class="ico" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+                </div>
+                <div>
+                  <h3>3. Relatórios Mapeados & Emissão de Lote</h3>
+                  <p class="card-sub">Marque os relatórios desejados, gere os PDFs e revise antes de disparar no WhatsApp</p>
+                </div>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button class="sec sm" id="btnAnexarPdfPronto">+ Anexar PDF do PC</button>
+                <button class="ghost sm" id="btnAbrirPastaGeral">Abrir Pasta Geral</button>
+              </div>
             </div>
+
+            <div class="row" style="margin-bottom: 14px;">
+              <button class="ok lg" id="btnGerarLote">
+                <svg class="ico sm" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                Gerar PDFs Desta Planilha
+              </button>
+              <button class="sec lg" id="btnGerarGlobal">Gerar TODAS as Planilhas Ativas</button>
+            </div>
+
             <div id="listaPresets">Nenhuma pré-definição cadastrada para esta planilha.</div>
             <div class="status" id="statusPdf" style="display:none;"></div>
 
-            <div id="boxLote" style="display:none; margin-top:16px; padding-top:14px; border-top:1px solid var(--border);">
-              <div class="row" style="justify-content: space-between;">
-                <strong>Fila Pronta para Conferência e Envio no WhatsApp:</strong>
+            <div id="boxLote" style="display:none; margin-top:18px; padding-top:16px; border-top:1px solid var(--border);">
+              <div class="row" style="justify-content: space-between; margin-bottom: 12px;">
+                <div>
+                  <strong style="font-size: 14px;">Fila Pronta para Conferência e Envio no WhatsApp</strong>
+                  <div class="hint" style="margin-top:1px;">Revise os PDFs gerados ou adicione uma observação individual antes de enviar</div>
+                </div>
                 <div style="display:flex; gap:8px;">
-                  <button class="ok sm" id="btnEnviarLoteWa">📲 Enviar Este Lote no WhatsApp</button>
-                  <button class="ghost sm" id="btnAbrirPastaLote">Abrir Pasta do Lote</button>
+                  <button class="ghost" id="btnAbrirPastaLote">Pasta deste Lote</button>
+                  <button class="ok lg" id="btnEnviarLoteWa">
+                    <svg class="ico sm" viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                    Enviar Lote no WhatsApp
+                  </button>
                 </div>
               </div>
               <div id="listaLote"></div>
@@ -241,153 +482,290 @@
         </div>
       </section>
 
-      <!-- PÁGINA 3: WHATSAPP & CONTATOS -->
+      <!-- PÁGINA 3: WHATSAPP & CONTATOS (TOPO EM 2 COLUNAS + DESTINATÁRIOS ABAIXO) -->
       <section class="page-section" id="pageWhatsapp">
-        <div class="card">
-          <h3>1. Conexão do WhatsApp (Sessão Persistente)</h3>
-          <div class="row">
-            <button class="ok" id="btnConectarWa">Conectar / Gerar QR Code</button>
-            <button class="danger" id="btnDesconectarWa">Desconectar Conta</button>
+        <div class="grid-2col">
+          <!-- COLUNA ESQUERDA: CONEXÃO -->
+          <div class="card">
+            <div class="card-header">
+              <div class="card-header-left">
+                <div class="card-icon">
+                  <svg class="ico" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+                </div>
+                <div>
+                  <h3>1. Conexão do WhatsApp</h3>
+                  <p class="card-sub">Sessão persistente com reconexão automática</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="row">
+              <button class="ok" id="btnConectarWa">Conectar / Gerar QR Code</button>
+              <button class="danger" id="btnDesconectarWa" style="height:36px;">Desconectar Conta</button>
+            </div>
+            <div class="status" id="statusWa">Status: Desconectado.</div>
+
+            <div id="boxQrWa" style="display:none; margin-top:14px; text-align:center; padding:16px; border:1px dashed var(--border-strong); border-radius:10px; background:var(--bg-subtle);">
+              <div style="font-size:12.5px; font-weight:600; margin-bottom:10px;">No celular: WhatsApp → Aparelhos Conectados → Conectar Aparelho</div>
+              <img id="imgQrWa" src="" alt="QR Code WhatsApp" style="width:210px; height:210px; border-radius:8px; background:#fff; padding:6px;" />
+            </div>
           </div>
-          <div class="status" id="statusWa">Status: Desconectado.</div>
-          <div id="boxQrWa" style="display:none; margin-top:14px; text-align:center; padding:16px; border:1px dashed var(--border-strong); border-radius:10px; background:var(--bg-subtle);">
-            <div style="font-size:13px; font-weight:600; margin-bottom:10px;">Abra o WhatsApp no celular → Aparelhos Conectados → Conectar Aparelho:</div>
-            <img id="imgQrWa" src="" alt="QR Code WhatsApp" style="width:230px; height:230px; border-radius:8px; background:#fff; padding:6px;" />
+
+          <!-- COLUNA DIREITA: MENSAGEM DE ABERTURA -->
+          <div class="card">
+            <div class="card-header">
+              <div class="card-header-left">
+                <div class="card-icon">
+                  <svg class="ico" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                </div>
+                <div>
+                  <h3>2. Mensagem de Saudação</h3>
+                  <p class="card-sub">Texto opcional enviado antes dos arquivos PDF</p>
+                </div>
+              </div>
+              <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:12.5px; font-weight:600;">
+                <span>Ativar</span>
+                <input type="checkbox" class="switch-input" id="chkEnviarMsgInicial" checked />
+              </label>
+            </div>
+
+            <div class="row">
+              <select id="selModeloMsgWa" style="width: 100%;">
+                <option value="">Carregar modelo pronto de saudação...</option>
+                <option value="Olá {nome}, seguem os relatórios gerados hoje ({data}).">Olá [Nome], seguem os relatórios de hoje ([Data])</option>
+                <option value="{saudacao}, {nome}! Seguem os {qtd} relatórios atualizados ({data}).">[Bom dia/tarde], [Nome]! Quantidade + Data</option>
+                <option value="Olá {primeiro_nome}! Seguem os relatórios atualizados ({data} às {hora}).">Primeiro Nome + Data e Hora</option>
+                <option value="Seguem os relatórios atualizados gerados hoje ({data}).">Direto sem nome (apenas Data)</option>
+              </select>
+            </div>
+
+            <div class="row">
+              <input type="text" id="txtMensagemWa" placeholder="Ex: Olá {nome}, seguem os relatórios gerados hoje ({data})." style="flex:1;" />
+              <button class="ok" id="btnSalvarMsgWa">Salvar</button>
+            </div>
+
+            <div class="row" style="gap:5px;">
+              <span style="font-size:11.5px; color:var(--text-muted); font-weight:600;">Variáveis:</span>
+              <button type="button" class="ghost sm" onclick="inserirTagMsg('{nome}')">+ Nome</button>
+              <button type="button" class="ghost sm" onclick="inserirTagMsg('{primeiro_nome}')">+ 1º Nome</button>
+              <button type="button" class="ghost sm" onclick="inserirTagMsg('{data}')">+ Data</button>
+              <button type="button" class="ghost sm" onclick="inserirTagMsg('{hora}')">+ Hora</button>
+              <button type="button" class="ghost sm" onclick="inserirTagMsg('{saudacao}')">+ Saudação</button>
+              <button type="button" class="ghost sm" onclick="inserirTagMsg('{qtd}')">+ Qtd.</button>
+            </div>
+
+            <div class="status" id="previaMsgWa" style="font-size:12px;">Prévia: -</div>
           </div>
         </div>
 
+        <!-- DESTINATÁRIOS E ROTEAMENTO -->
         <div class="card">
-          <h3>2. Mensagem de Abertura Inteligente (Opcional — Enviada Solta Antes dos Anexos)</h3>
-          <div class="row">
-            <label style="cursor:pointer; font-weight:600;">
-              <input type="checkbox" id="chkEnviarMsgInicial" checked /> Enviar texto de saudação antes dos PDFs
+          <div class="card-header">
+            <div class="card-header-left">
+              <div class="card-icon">
+                <svg class="ico" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
+              </div>
+              <div>
+                <h3>3. Destinatários & Roteamento de Relatórios</h3>
+                <p class="card-sub">Cadastre contatos e defina se recebem todos os PDFs ou apenas relatórios específicos</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="toolbar-strip" style="background: var(--bg-subtle); margin-bottom: 14px;">
+            <input type="text" id="txtNomeContato" placeholder="Nome (Ex: Andressa / Diretoria)" style="flex:1; min-width:190px;" />
+            <input type="text" id="txtNumeroContato" placeholder="DDD + WhatsApp (Ex: 15999998888)" style="width:220px;" />
+            <label class="field-inline" style="cursor:pointer; padding:0 6px;">
+              <input type="checkbox" id="chkContatoAtivo" checked /> Ativo
             </label>
-            <select id="selModeloMsgWa" style="margin-left:auto;">
-              <option value="">Escolher modelo pronto...</option>
-              <option value="Olá {nome}, seguem os relatórios gerados hoje ({data}).">Olá [Nome], seguem os relatórios de hoje ([Data])</option>
-              <option value="{saudacao}, {nome}! Seguem os {qtd} relatórios atualizados ({data}).">[Bom dia/tarde], [Nome]! Quantidade + Data</option>
-              <option value="Olá {primeiro_nome}! Seguem os relatórios atualizados ({data} às {hora}).">Primeiro Nome + Data e Hora</option>
-              <option value="Seguem os relatórios atualizados gerados hoje ({data}).">Direto sem nome (apenas Data)</option>
-            </select>
+            <label class="field-inline" style="cursor:pointer; padding:0 6px;">
+              <input type="checkbox" id="chkContatoAdmin" /> Admin (recebe logs)
+            </label>
+            <button class="ok" id="btnAdicionarContato">+ Cadastrar Contato</button>
           </div>
-          <div class="row">
-            <input type="text" id="txtMensagemWa" placeholder="Ex: Olá {nome}, seguem os relatórios gerados hoje ({data})." style="flex:1; min-width:300px;" />
-            <button class="ok" id="btnSalvarMsgWa">Salvar Mensagem</button>
-          </div>
-          <div class="row" style="gap:6px;">
-            <span style="font-size:12px; color:var(--text-muted);">Inserir variável:</span>
-            <button type="button" class="ghost sm" onclick="inserirTagMsg('{nome}')">+ Nome</button>
-            <button type="button" class="ghost sm" onclick="inserirTagMsg('{primeiro_nome}')">+ 1º Nome</button>
-            <button type="button" class="ghost sm" onclick="inserirTagMsg('{data}')">+ Data</button>
-            <button type="button" class="ghost sm" onclick="inserirTagMsg('{hora}')">+ Hora</button>
-            <button type="button" class="ghost sm" onclick="inserirTagMsg('{saudacao}')">+ Saudação</button>
-            <button type="button" class="ghost sm" onclick="inserirTagMsg('{qtd}')">+ Qtd. PDFs</button>
-          </div>
-          <div class="status" id="previaMsgWa" style="font-size:12.5px;">Prévia: -</div>
-        </div>
 
-        <div class="card">
-          <h3>3. Destinatários, Roteamento de Relatórios & Administrador</h3>
-          <div class="row">
-            <input type="text" id="txtNomeContato" placeholder="Nome (Ex: Andressa / Diretoria)" style="width:210px;" />
-            <input type="text" id="txtNumeroContato" placeholder="DDD + Número (Ex: 15999998888)" style="width:210px;" />
-            <label style="cursor:pointer;"><input type="checkbox" id="chkContatoAtivo" checked /> Recebe PDFs</label>
-            <label style="cursor:pointer;"><input type="checkbox" id="chkContatoAdmin" /> Administrador</label>
-            <button class="ok" id="btnAdicionarContato">+ Adicionar</button>
-          </div>
-          <div id="listaContatosWa" style="margin-top:12px;">Nenhum contato cadastrado.</div>
+          <div id="listaContatosWa">Nenhum contato cadastrado.</div>
         </div>
       </section>
 
       <!-- PÁGINA 4: AGENDAMENTO & AUTOMAÇÃO -->
       <section class="page-section" id="pageAgendamento">
         <div class="card">
-          <h3>1. Agendador Diário da Rotina Global</h3>
-          <div class="row" style="margin-bottom: 14px;">
-            <label style="font-size: 14px; font-weight: 700; cursor: pointer; background: var(--success-bg); color: var(--success-text); padding: 8px 12px; border-radius: 8px;">
-              <input type="checkbox" id="chkAgendamentoAtivo" /> Ativar Disparo Automático no Horário Programado
+          <div class="card-header">
+            <div class="card-header-left">
+              <div class="card-icon">
+                <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+              </div>
+              <div>
+                <h3>1. Agendador Diário da Rotina Global</h3>
+                <p class="card-sub">Enquanto estiver aberto ou na bandeja do relógio, o Coruja impede a suspensão do PC e dispara no horário exato</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid-2col" style="margin-bottom: 14px;">
+            <label class="option-card" style="align-items: center;">
+              <div class="option-card-text">
+                <strong>Ativar Disparo Automático Diário</strong>
+                <span>Executa todas as planilhas marcadas na Rotina Global</span>
+              </div>
+              <input type="checkbox" class="switch-input" id="chkAgendamentoAtivo" />
             </label>
-            <label style="font-weight: 600; margin-left: 10px;">
-              Horário: <input type="time" id="txtHorarioAgendamento" value="17:30" style="font-weight:700;" />
+
+            <div class="option-card" style="align-items: center; cursor: default;">
+              <div class="option-card-text">
+                <strong>Horário Programado</strong>
+                <span>Formato 24 horas (horário local do Windows)</span>
+              </div>
+              <input type="time" id="txtHorarioAgendamento" value="17:30" style="font-size: 16px; font-weight: 800; height: 40px; padding: 0 12px;" />
+            </div>
+          </div>
+
+          <div style="margin-bottom: 16px;">
+            <div style="font-size: 12.5px; font-weight: 700; color: var(--text-secondary); margin-bottom: 8px;">Dias da Semana Ativos:</div>
+            <div class="day-pills">
+              <label class="day-pill"><input type="checkbox" class="chkDiaSem" value="1" checked /><span>Seg</span></label>
+              <label class="day-pill"><input type="checkbox" class="chkDiaSem" value="2" checked /><span>Ter</span></label>
+              <label class="day-pill"><input type="checkbox" class="chkDiaSem" value="3" checked /><span>Qua</span></label>
+              <label class="day-pill"><input type="checkbox" class="chkDiaSem" value="4" checked /><span>Qui</span></label>
+              <label class="day-pill"><input type="checkbox" class="chkDiaSem" value="5" checked /><span>Sex</span></label>
+              <label class="day-pill"><input type="checkbox" class="chkDiaSem" value="6" /><span>Sáb</span></label>
+              <label class="day-pill"><input type="checkbox" class="chkDiaSem" value="0" /><span>Dom</span></label>
+            </div>
+          </div>
+
+          <div class="grid-2col" style="margin-bottom: 14px;">
+            <label class="option-card">
+              <div class="option-card-text">
+                <strong>Enviar Automaticamente no WhatsApp</strong>
+                <span>Distribui os PDFs respeitando os relatórios vinculados a cada contato</span>
+              </div>
+              <input type="checkbox" class="switch-input" id="chkAgEnviarWa" checked />
+            </label>
+
+            <label class="option-card warn-card">
+              <div class="option-card-text">
+                <strong>Desligamento Seguro Após o Envio</strong>
+                <span>Verifica se há Excel/Word/PowerPoint abertos e exibe contagem de 60s</span>
+              </div>
+              <input type="checkbox" class="switch-input" id="chkAgDesligarPc" />
             </label>
           </div>
 
-          <div class="row" style="gap: 14px; margin-bottom: 14px;">
-            <span style="font-size: 13px; font-weight: 600;">Dias da Semana:</span>
-            <label><input type="checkbox" class="chkDiaSem" value="1" checked /> Seg</label>
-            <label><input type="checkbox" class="chkDiaSem" value="2" checked /> Ter</label>
-            <label><input type="checkbox" class="chkDiaSem" value="3" checked /> Qua</label>
-            <label><input type="checkbox" class="chkDiaSem" value="4" checked /> Qui</label>
-            <label><input type="checkbox" class="chkDiaSem" value="5" checked /> Sex</label>
-            <label><input type="checkbox" class="chkDiaSem" value="6" /> Sáb</label>
-            <label><input type="checkbox" class="chkDiaSem" value="0" /> Dom</label>
-          </div>
-
-          <div class="row" style="gap: 18px; margin-bottom: 14px;">
-            <label style="cursor: pointer;"><input type="checkbox" id="chkAgEnviarWa" checked /> Enviar lote gerado automaticamente no WhatsApp</label>
-            <label style="cursor: pointer; color: var(--danger); font-weight: 600;">
-              <input type="checkbox" id="chkAgDesligarPc" /> Desligar PC com segurança após envio agendado (verifica apps abertos + aviso 60s)
-            </label>
-          </div>
-
-          <div class="row">
-            <button class="ok" id="btnSalvarAgendamento">Salvar Agendamento</button>
-            <button class="purple" id="btnExecutarRotinaAgora">🚀 Executar Rotina Completa Agora</button>
-          </div>
           <div class="status" id="statusAgendamento">Status do Agendador: Desativado.</div>
+
+          <div class="card-footer">
+            <button class="sec" id="btnExecutarRotinaAgora">Testar Rotina Completa Agora</button>
+            <button class="ok lg" id="btnSalvarAgendamento">Salvar Programação</button>
+          </div>
         </div>
 
         <div class="card">
-          <h3>2. Histórico da Última Execução</h3>
-          <div class="status" id="boxUltimaExecAuto">Nenhuma rotina automática executada ainda.</div>
+          <div class="card-header" style="margin-bottom: 10px; padding-bottom: 10px;">
+            <div class="card-header-left">
+              <div class="card-icon">
+                <svg class="ico" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+              </div>
+              <div>
+                <h3>2. Histórico da Última Execução</h3>
+                <p class="card-sub">Resultado detalhado do último ciclo automático</p>
+              </div>
+            </div>
+          </div>
+          <div class="status" id="boxUltimaExecAuto" style="margin-top:0;">Nenhuma rotina automática executada ainda.</div>
         </div>
       </section>
 
       <!-- PÁGINA 5: SISTEMA & ARMAZENAMENTO -->
       <section class="page-section" id="pageConfig">
-        <div class="card">
-          <h3>Inicialização com o Windows & Segundo Plano</h3>
-          <div class="row">
-            <label style="font-weight: 600; cursor: pointer;">
-              <input type="checkbox" id="chkIniciarWindows" /> Iniciar automaticamente ao ligar o Windows
+        <div class="grid-2col">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-header-left">
+                <div class="card-icon">
+                  <svg class="ico" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+                </div>
+                <div>
+                  <h3>Inicialização com o Windows</h3>
+                  <p class="card-sub">Abertura automática e recolhimento silencioso para a bandeja</p>
+                </div>
+              </div>
+            </div>
+
+            <label class="option-card" style="margin-bottom: 12px; align-items: center;">
+              <div class="option-card-text">
+                <strong>Iniciar ao ligar o computador</strong>
+                <span>Recolhe automaticamente para o relógio após 20s sem interação</span>
+              </div>
+              <input type="checkbox" class="switch-input" id="chkIniciarWindows" />
             </label>
-            <label>Aguardar após o login: <input type="number" id="numDelayStartup" value="5" min="0" max="60" style="width: 65px;" /> min</label>
-            <button class="ok" id="btnSalvarSistema">Salvar Inicialização</button>
+
+            <div class="row" style="justify-content: space-between;">
+              <label class="field-inline">
+                Aguardar sincronização do Drive após login:
+                <input type="number" id="numDelayStartup" value="5" min="0" max="60" style="width: 68px;" /> min
+              </label>
+              <button class="ok" id="btnSalvarSistema">Salvar Inicialização</button>
+            </div>
+            <div class="status" id="statusSistema" style="display:none;"></div>
           </div>
-          <div class="hint">O Coruja aguarda o tempo configurado para o Windows e o Google Drive carregarem, abre brevemente e recolhe para a bandeja do relógio após 20s sem uso.</div>
-          <div class="status" id="statusSistema" style="display:none;"></div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-header-left">
+                <div class="card-icon">
+                  <svg class="ico" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                </div>
+                <div>
+                  <h3>Retenção & Limpeza Automática</h3>
+                  <p class="card-sub">Controle por quantos dias os PDFs e backups ficam no disco</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="row" style="margin-bottom: 12px;">
+              <label class="field-inline" style="flex:1;">
+                Manter por:
+                <select id="selDiasRetencao" style="flex:1;">
+                  <option value="7">7 dias</option>
+                  <option value="15">15 dias</option>
+                  <option value="30">30 dias (Recomendado)</option>
+                  <option value="60">60 dias</option>
+                  <option value="90">90 dias</option>
+                  <option value="0">Nunca excluir automaticamente</option>
+                </select>
+              </label>
+              <label class="field-inline">
+                Personalizado:
+                <input type="number" id="numDiasCustom" min="0" max="3650" placeholder="Dias" style="width:74px;" />
+              </label>
+            </div>
+
+            <div style="display:flex; justify-content:flex-end;">
+              <button class="ok" id="btnSalvarRetencao">Salvar Regra & Limpar Antigos</button>
+            </div>
+            <div class="status" id="statusRetencao" style="display:none;"></div>
+          </div>
         </div>
 
         <div class="card">
-          <h3>Limpeza Automática de PDFs e Backups</h3>
-          <div class="row">
-            <label>Manter arquivos por:
-              <select id="selDiasRetencao">
-                <option value="7">7 dias</option>
-                <option value="15">15 dias</option>
-                <option value="30">30 dias (Recomendado)</option>
-                <option value="60">60 dias</option>
-                <option value="90">90 dias</option>
-                <option value="0">Nunca excluir</option>
-              </select>
-            </label>
-            <label>Ou dias: <input type="number" id="numDiasCustom" min="0" max="3650" style="width:76px;" /></label>
-            <button class="ok" id="btnSalvarRetencao">Salvar & Limpar Antigos</button>
-          </div>
-          <div class="status" id="statusRetencao" style="display:none;"></div>
-        </div>
-
-        <div class="card">
-          <h3>Gerenciador de PDFs Emitidos</h3>
-          <div class="row" style="justify-content: space-between;">
-            <div id="resumoEspaco" style="font-size:13px; font-weight:600;">Calculando espaço...</div>
-            <div style="display:flex; gap:8px;">
-              <button class="ghost sm" onclick="abrirArquivo('')">📁 Abrir Pasta</button>
-              <button class="danger" id="btnLimparTodosPdfs">Excluir Todos os PDFs</button>
+          <div class="card-header">
+            <div class="card-header-left">
+              <div class="card-icon">
+                <svg class="ico" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+              </div>
+              <div>
+                <h3>Gerenciador de PDFs Emitidos & Espaço em Disco</h3>
+                <p class="card-sub" id="resumoEspaco">Calculando espaço utilizado...</p>
+              </div>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button class="ghost sm" onclick="abrirArquivo('')">Abrir Pasta no Windows</button>
               <button class="danger" id="btnLimparBackups">Limpar Backups</button>
+              <button class="danger" id="btnLimparTodosPdfs">Excluir Todos os PDFs</button>
             </div>
           </div>
-          <div id="listaArmazenamento" style="margin-top:12px;">Carregando arquivos...</div>
+          <div id="listaArmazenamento">Carregando arquivos...</div>
         </div>
       </section>
 

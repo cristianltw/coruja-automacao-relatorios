@@ -14,29 +14,15 @@ let cancelamentoSolicitado = false;
 let timerAutoRecolher = null;
 
 function criarImagemIconeBandeja() {
-  const size = 32;
-  const buf = Buffer.alloc(size * size * 4);
-  const cx = 15.5, cy = 15.5;
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const idx = (y * size + x) * 4;
-      const dist = Math.hypot(x - cx, y - cy);
-      let b = 0, g = 0, r = 0, a = 0;
-
-      if (dist <= 15) {
-        // Fundo circular azul-marinho (#0f172a) com borda ciano (#38bdf8)
-        if (dist >= 12.2) { b = 248; g = 189; r = 56; a = 255; }
-        else { b = 42; g = 23; r = 15; a = 255; }
-
-        // Dois olhos luminosos da coruja no centro
-        const olhoEsq = Math.hypot(x - 11.5, y - 14.5) <= 2.4;
-        const olhoDir = Math.hypot(x - 19.5, y - 14.5) <= 2.4;
-        if (olhoEsq || olhoDir) { b = 255; g = 245; r = 220; a = 255; }
-      }
-      buf[idx] = b; buf[idx + 1] = g; buf[idx + 2] = r; buf[idx + 3] = a;
-    }
+  const icoPath = path.join(__dirname, '..', 'assets', 'icon.ico');
+  if (fs.existsSync(icoPath)) {
+    return nativeImage.createFromPath(icoPath);
   }
-  return nativeImage.createFromBitmap(buf, { width: size, height: size });
+  const pngPath = path.join(__dirname, '..', 'assets', 'logo.png');
+  if (fs.existsSync(pngPath)) {
+    return nativeImage.createFromPath(pngPath);
+  }
+  return nativeImage.createEmpty();
 }
 
 function criarIconeBandeja() {
@@ -198,7 +184,7 @@ function criarJanelaPrincipal() {
         mainWindow.show();
         mainWindow.focus();
       }
-    }, 4600);
+    }, 3100);
   });
 
   // Ao clicar no X, recolhe para segundo plano na bandeja e libera a RAM do Excel Worker

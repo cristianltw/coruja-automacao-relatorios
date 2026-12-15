@@ -68,13 +68,49 @@ function formatarBytes(bytes) {
   return (bytes / 1048576).toFixed(2) + ' MB';
 }
 
+// --- NOTIFICAÇÕES FLUTUANTES (TOASTS) & MENU LATERAL RETRÁTIL ---
+let sidebarAutoRecolhidaEtapa2 = false;
+
+function mostrarToast(mensagem, tipo = 'info', duracaoMs = 3600) {
+  const container = document.getElementById('toastContainer');
+  if (!container) return;
+  const item = document.createElement('div');
+  item.className = `toast-item ${tipo}`;
+  item.innerHTML = `
+    <span>${String(mensagem).replace(/</g, '&lt;')}</span>
+    <button type="button" class="ghost sm" style="height:22px; padding:0 7px; border:none;" onclick="this.parentElement.remove()">✕</button>
+  `;
+  container.appendChild(item);
+  setTimeout(() => { if (item.parentElement) item.remove(); }, duracaoMs);
+}
+
+function aplicarEstadoMenuLateral() {
+  const recolhido = localStorage.getItem('coruja_sidebar') === 'recolhido';
+  document.body.classList.toggle('sidebar-collapsed', recolhido);
+}
+
+window.alternarMenuLateral = (forcarEstado = null) => {
+  const atual = document.body.classList.contains('sidebar-collapsed');
+  const novo = typeof forcarEstado === 'boolean' ? forcarEstado : !atual;
+  sidebarAutoRecolhidaEtapa2 = false;
+  document.body.classList.toggle('sidebar-collapsed', novo);
+  localStorage.setItem('coruja_sidebar', novo ? 'recolhido' : 'expandido');
+};
+
+window.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+    e.preventDefault();
+    window.alternarMenuLateral();
+  }
+});
+
 // --- TEMA CLARO / ESCURO ---
 function aplicarTemaSalvo() {
   const tema = localStorage.getItem('coruja_tema') || 'claro';
   const dark = tema === 'escuro';
   document.body.classList.toggle('dark', dark);
   const btn = document.getElementById('btnTema');
-  if (btn) btn.textContent = dark ? '☀️ Modo Claro' : '🌙 Modo Escuro';
+  if (btn) btn.textContent = dark ? 'Modo Claro' : 'Modo Escuro';
 }
 
 window.alternarTema = () => {
@@ -193,6 +229,10 @@ const METADADOS_PAGINAS = {
 };
 
 window.irParaPagina = (pagina) => {
+  if (pagina !== 'relatorios' && sidebarAutoRecolhidaEtapa2) {
+    document.body.classList.remove('sidebar-collapsed');
+    sidebarAutoRecolhidaEtapa2 = false;
+  }
   paginaAtual = pagina;
   const ids = ['dashboard', 'relatorios', 'whatsapp', 'agendamento', 'config'];
   ids.forEach(p => {
@@ -200,6 +240,9 @@ window.irParaPagina = (pagina) => {
     const nav = document.getElementById('nav' + p.charAt(0).toUpperCase() + p.slice(1));
     if (sec) sec.classList.toggle('active', p === pagina);
     if (nav) nav.classList.toggle('active', p === pagina);
+  });
+  document.querySelectorAll('.topnav-tab[data-top-nav]').forEach(tab => {
+    tab.classList.toggle('active', tab.dataset.topNav === pagina);
   });
 
   const meta = METADADOS_PAGINAS[pagina] || METADADOS_PAGINAS.dashboard;
@@ -220,12 +263,23 @@ window.irParaEtapaRel = (num) => {
     if (div) div.style.display = n === num ? 'block' : 'none';
     if (btn) btn.classList.toggle('active', n === num);
   });
+
+  // Auto-recolhe o menu lateral na Etapa 2 (planilha) para aproveitar toda a largura do monitor
+  const jaSalvoRecolhido = localStorage.getItem('coruja_sidebar') === 'recolhido';
+  if (num === 2 && !jaSalvoRecolhido && !document.body.classList.contains('sidebar-collapsed')) {
+    document.body.classList.add('sidebar-collapsed');
+    sidebarAutoRecolhidaEtapa2 = true;
+  } else if (num !== 2 && sidebarAutoRecolhidaEtapa2) {
+    document.body.classList.remove('sidebar-collapsed');
+    sidebarAutoRecolhidaEtapa2 = false;
+  }
+
   atualizarResumoEtapas();
 };
 
 function atualizarResumoEtapas() {
   const arq = getArquivoAtivo();
-  document.getElementById('resPlanilha').textContent = arq ? arq.nomeArquivo : 'Nenhuma selecionada';
+  document.getElementById('resPlanilha').textContent = arq ? arq.nomeArquivo : 'Nenhuma';
   document.getElementById('resQtdPresets').textContent = arq ? `${(arq.presets || []).length} relatório(s)` : '0';
   document.getElementById('resQtdLote').textContent = `${ultimoLoteGerado.length} PDF(s)`;
 }
@@ -245,26 +299,119 @@ function atualizarDashboard() {
     ? (ag.desligarApos ? 'Ativo • Desliga PC após envio' : 'Ativo • Disparo automático')
     : 'Configure em Agendamento';
 
+  const txtAgTop = document.getElementById('txtAgTop');
+  if (txtAgTop) txtAgTop.textContent = ag.ativo ? ag.horario : 'Agendador Off';
+
   const ult = configAtual.ultimaExecucaoAuto;
   if (ult) {
     if (ult.erro) {
-      setStatus('dashUltimaExec', `❌ [${ult.dataHora}] Falha (${ult.origem}): ${ult.erro}`, 'erro');
+      setStatus('dashUltimaExec', `[${ult.dataHora}] Falha (${ult.origem}): ${ult.erro}`, 'erro');
     } else if (ult.falhas && ult.falhas.length) {
-      setStatus('dashUltimaExec', `⚠️ [${ult.dataHora}] ${ult.qtdPdfs} PDF(s) gerados, mas com ${ult.falhas.length} aviso(s).`, 'erro');
+      setStatus('dashUltimaExec', `[${ult.dataHora}] ${ult.qtdPdfs} PDF(s) gerados com ${ult.falhas.length} aviso(s).`, 'erro');
     } else {
-      setStatus('dashUltimaExec', `✅ [${ult.dataHora}] Sucesso total (${ult.origem})! ${ult.qtdPdfs} PDF(s) gerados e enviados.`, 'sucesso');
+      setStatus('dashUltimaExec', `[${ult.dataHora}] Sucesso (${ult.origem}) — ${ult.qtdPdfs} PDF(s) gerados e enviados.`, 'sucesso');
     }
   }
 }
 
 // --- PLANILHAS & PRESETS ---
+window.selecionarPlanilhaCard = async (arquivoId, acaoExtra = '') => {
+  if (configAtual.ultimoArquivoId !== arquivoId) {
+    configAtual = await ipcRenderer.invoke('selecionar-arquivo-ativo', arquivoId);
+    renderizarInterfaceConfig();
+  }
+  if (acaoExtra === 'mapear') {
+    document.getElementById('btnCarregar')?.click();
+  } else if (acaoExtra === 'emitir') {
+    irParaEtapaRel(3);
+  }
+};
+
+function renderizarGaleriaPlanilhasEtapa1(arquivos, ativoId) {
+  const galeria = document.getElementById('galeriaPlanilhas');
+  if (!galeria) return;
+
+  if (!arquivos.length) {
+    galeria.innerHTML = `
+      <div class="status" style="grid-column: 1 / -1; margin-top: 0;">
+        Nenhuma planilha vinculada ainda. Clique em <strong>Vincular Nova Planilha</strong> no canto superior direito para começar.
+      </div>
+    `;
+    return;
+  }
+
+  galeria.innerHTML = arquivos.map(a => {
+    const isAtiva = a.id === ativoId;
+    const qtdPresets = (a.presets || []).length;
+    const qtdMarcados = (a.presets || []).filter(p => p.selecionado).length;
+    const naRotina = a.ativoGlobal !== false;
+    const ext = (a.nomeArquivo.split('.').pop() || 'XLSX').toUpperCase();
+
+    return `
+      <div class="workbook-card ${isAtiva ? 'active' : ''}" onclick="selecionarPlanilhaCard('${a.id}')">
+        <div class="wb-card-top">
+          <div class="wb-ico">${ext}</div>
+          <div class="wb-info">
+            <div class="wb-title" title="${a.nomeArquivo.replace(/"/g, '&quot;')}">${a.nomeArquivo}</div>
+            <div class="wb-path" title="${a.caminho.replace(/"/g, '&quot;')}">${a.caminho}</div>
+          </div>
+          ${isAtiva ? '<span class="tag-admin">Selecionada</span>' : ''}
+        </div>
+        <div class="wb-meta-row">
+          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+            <span class="${qtdPresets > 0 ? 'tag-gerado' : 'tag-manual'}">${qtdPresets} relatório(s) (${qtdMarcados} ativo${qtdMarcados === 1 ? '' : 's'})</span>
+            <span style="font-size:11.5px; color:var(--text-muted); font-weight:600;">${naRotina ? '• Rotina Global' : '• Fora da Rotina'}</span>
+          </div>
+          <div style="display:flex; gap:6px;" onclick="event.stopPropagation();">
+            <button type="button" class="sec sm" onclick="selecionarPlanilhaCard('${a.id}', 'mapear')">Mapear</button>
+            ${qtdPresets > 0 ? `<button type="button" class="ok sm" onclick="selecionarPlanilhaCard('${a.id}', 'emitir')">Emitir (${qtdPresets})</button>` : ''}
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderizarResumoPresetsEtapa1(arq) {
+  const box = document.getElementById('listaPresetsResumoEtapa1');
+  if (!box) return;
+
+  if (!arq || !(arq.presets || []).length) {
+    box.innerHTML = `
+      <div class="status" style="margin-top:0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+        <span>Esta planilha ainda não possui relatórios mapeados. Carregue a prévia para selecionar intervalos, âncoras ou filtros.</span>
+        <button type="button" class="ok sm" onclick="document.getElementById('btnCarregar').click()">Carregar Prévia Agora →</button>
+      </div>
+    `;
+    return;
+  }
+
+  box.innerHTML = arq.presets.map(p => `
+    <div class="preset-item" style="margin-bottom:6px; padding:10px 14px;">
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <span class="dot ${p.selecionado ? 'on' : ''}" title="${p.selecionado ? 'Marcado para emissão em lote' : 'Desmarcado do lote'}"></span>
+        <strong>${p.nome}</strong>
+        <span class="tag-admin">Aba: ${p.aba} • ${p.intervalo}</span>
+        ${Array.isArray(p.colunasAtivas) && p.colunasAtivas.length ? `<span class="tag-admin">Cols: ${p.colunasAtivas.join(', ')}</span>` : ''}
+        ${p.ancoraDinamica?.ativo ? '<span class="tag-gerado">Âncora 2D</span>' : ''}
+        ${p.filtroLinhas?.ativo && (p.filtroLinhas.regras || []).length ? `<span class="tag-manual">Filtro (${p.filtroLinhas.regras.length})</span>` : ''}
+      </div>
+      <div style="display:flex; gap:6px; align-items:center;">
+        <button type="button" class="sec sm" onclick="irParaEtapaRel(3); gerarUnico('${p.id}')">Gerar PDF</button>
+      </div>
+    </div>
+  `).join('');
+}
+
 function renderizarInterfaceConfig() {
   const sel = document.getElementById('selArquivo');
   const arquivos = configAtual.arquivos || [];
   if (!arquivos.length) {
     sel.innerHTML = '<option value="">Nenhuma planilha vinculada</option>';
     document.getElementById('chkAtualizar').checked = false;
-    document.getElementById('listaPresets').textContent = 'Vincule uma planilha na Etapa 1 para cadastrar relatórios.';
+    document.getElementById('listaPresets').innerHTML = '<div class="status" style="margin-top:0;">Vincule uma planilha na Etapa 1 para cadastrar relatórios.</div>';
+    renderizarGaleriaPlanilhasEtapa1([], null);
+    renderizarResumoPresetsEtapa1(null);
     atualizarResumoEtapas();
     atualizarResumoGlobal();
     atualizarDashboard();
@@ -277,7 +424,10 @@ function renderizarInterfaceConfig() {
   document.getElementById('chkAtualizar').checked = !!arq.atualizarExcel;
   document.getElementById('chkAtivoGlobal').checked = arq.ativoGlobal !== false;
   document.getElementById('chkFormatoOriginal').checked = arq.usarFormatoOriginal !== false;
-  setStatus('statusArquivo', `Planilha selecionada: ${arq.caminho}`);
+  setStatus('statusArquivo', `Caminho ativo: ${arq.caminho}`);
+
+  renderizarGaleriaPlanilhasEtapa1(arquivos, arq.id);
+  renderizarResumoPresetsEtapa1(arq);
   renderizarPresets(arq);
   atualizarResumoEtapas();
   atualizarResumoGlobal();
@@ -292,25 +442,37 @@ function atualizarResumoGlobal() {
 }
 
 function renderizarPresets(arq) {
+  renderizarGaleriaPlanilhasEtapa1(configAtual.arquivos || [], configAtual.ultimoArquivoId);
+  renderizarResumoPresetsEtapa1(arq);
   const div = document.getElementById('listaPresets');
   if (!arq || !arq.presets.length) {
-    div.textContent = 'Nenhuma pré-definição salva para esta planilha. Volte à Etapa 1/2 para mapear.';
+    div.innerHTML = '<div class="status" style="margin-top:0;">Nenhum relatório mapeado para esta planilha ainda. Volte à Etapa 2 para selecionar um intervalo.</div>';
     return;
   }
   div.innerHTML = arq.presets.map(p => `
-    <div class="preset-item">
-      <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
-        <input type="checkbox" ${p.selecionado ? 'checked' : ''} onchange="togglePreset('${p.id}', this.checked)" />
-        <span><strong>${p.nome}</strong> — Aba: <em>${p.aba}</em> | Intervalo: <code>${p.intervalo}</code> ${Array.isArray(p.colunasAtivas) && p.colunasAtivas.length ? `<span style="color:var(--primary); font-weight:600;">[Cols: ${p.colunasAtivas.join(', ')}]</span>` : ''} ${p.ancoraDinamica?.ativo ? `<span style="color:var(--success); font-weight:600;" title="Âncora: ${(p.ancoraDinamica.textosLinha || []).filter(Boolean).join(' | ')}">⚓ Dinâmico (${p.ancoraDinamica.modoFim === 'palavra' ? 'até "' + p.ancoraDinamica.palavraFim + '"' : (p.ancoraDinamica.modoFim === 'vazia' ? 'até linha vazia' : p.ancoraDinamica.qtdLinhasFixas + ' lin')})</span>` : ''} ${p.filtroLinhas?.ativo && (p.filtroLinhas.regras || []).length ? `<span style="color:#d97706; font-weight:600;" title="${p.filtroLinhas.regras.map(r => `${r.col} (${r.operador}): ${(r.valores || []).join(', ')}`).join(' E ')}">🌪️ Filtro: ${p.filtroLinhas.regras.map(r => `${r.col}=${(r.valores || []).join('/') || r.operador}`).join(' + ')}</span>` : ''} ${p.temCabecalho === false ? '(Sem cabeçalho)' : ''} ${(!p.ancoraDinamica?.ativo && p.expandirLinhas) ? '(Expansível)' : ''}</span>
+    <div class="preset-item" style="flex-wrap:wrap;">
+      <label style="display:flex; align-items:center; gap:10px; cursor:pointer; flex:1; min-width:260px;">
+        <input type="checkbox" class="switch-input" ${p.selecionado ? 'checked' : ''} onchange="togglePreset('${p.id}', this.checked)" />
+        <div style="display:flex; flex-direction:column; gap:3px;">
+          <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
+            <strong style="font-size:13.5px;">${p.nome}</strong>
+            <span class="tag-admin">Aba: ${p.aba} • ${p.intervalo}</span>
+            ${Array.isArray(p.colunasAtivas) && p.colunasAtivas.length ? `<span class="tag-admin">Colunas: ${p.colunasAtivas.join(', ')}</span>` : ''}
+            ${p.ancoraDinamica?.ativo ? `<span class="tag-gerado" title="Âncora: ${(p.ancoraDinamica.textosLinha || []).filter(Boolean).join(' | ')}">Âncora 2D (${p.ancoraDinamica.modoFim === 'palavra' ? 'até ' + p.ancoraDinamica.palavraFim : (p.ancoraDinamica.modoFim === 'vazia' ? 'até vazia' : p.ancoraDinamica.qtdLinhasFixas + ' lin')})</span>` : ''}
+            ${p.filtroLinhas?.ativo && (p.filtroLinhas.regras || []).length ? `<span class="tag-manual">Filtro: ${p.filtroLinhas.regras.map(r => `${r.col} ${(r.valores || []).join('/') || r.operador}`).join(' + ')}</span>` : ''}
+            ${(!p.ancoraDinamica?.ativo && p.expandirLinhas) ? '<span class="tag-gerado">Expansível</span>' : ''}
+          </div>
+          ${p.legendaPadrao ? `<span style="font-size:11.5px; color:var(--text-muted);">Mensagem do anexo: "${p.legendaPadrao}"</span>` : ''}
+        </div>
       </label>
       <div style="display:flex; gap:6px; align-items:center;">
-        <select onchange="mudarOrientacaoPreset('${p.id}', this.value)" style="padding:4px 6px; font-size:12px;">
-          <option value="auto" ${(!p.orientacao || p.orientacao === 'auto') ? 'selected' : ''}>Auto</option>
+        <select onchange="mudarOrientacaoPreset('${p.id}', this.value)" style="height:31px; padding:0 8px; font-size:12px;">
+          <option value="auto" ${(!p.orientacao || p.orientacao === 'auto') ? 'selected' : ''}>Orientação: Auto</option>
           <option value="paisagem" ${p.orientacao === 'paisagem' ? 'selected' : ''}>Paisagem</option>
           <option value="retrato" ${p.orientacao === 'retrato' ? 'selected' : ''}>Retrato</option>
         </select>
-        <button class="ghost sm" title="Definir mensagem opcional fixa para este relatório" onclick="definirLegendaPreset('${p.id}')">💬 ${p.legendaPadrao ? 'Editar Msg' : '+ Msg'}</button>
-        <button class="ok sm" onclick="gerarUnico('${p.id}')">Gerar Só Este</button>
+        <button class="ghost sm" title="Definir mensagem opcional fixa para este relatório" onclick="definirLegendaPreset('${p.id}')">${p.legendaPadrao ? 'Editar Msg' : '+ Mensagem'}</button>
+        <button class="sec sm" onclick="gerarUnico('${p.id}')">Gerar Avulso</button>
         <button class="danger" onclick="removerPreset('${p.id}')">Excluir</button>
       </div>
     </div>
@@ -944,6 +1106,7 @@ async function salvarOpcoesArquivoAtual() {
     ativoGlobal: document.getElementById('chkAtivoGlobal').checked,
     usarFormatoOriginal: document.getElementById('chkFormatoOriginal').checked
   });
+  renderizarGaleriaPlanilhasEtapa1(configAtual.arquivos || [], configAtual.ultimoArquivoId);
   atualizarResumoGlobal();
   atualizarDashboard();
 }
@@ -1276,28 +1439,38 @@ function atualizarVisualStatusWa(estado) {
   const imgQr = document.getElementById('imgQrWa');
   const dot = document.getElementById('dotWaSide');
   const txtSide = document.getElementById('txtWaSide');
+  const dotTop = document.getElementById('dotWaTop');
+  const txtTop = document.getElementById('txtWaTop');
 
   if (estado.status === 'conectado') {
     if (boxQr) boxQr.style.display = 'none';
-    setStatus('statusWa', `✅ WhatsApp Conectado (${estado.numeroConectado || 'Sessão ativa'}) — pronto para envios!`, 'sucesso');
+    setStatus('statusWa', `WhatsApp Conectado (${estado.numeroConectado || 'Sessão ativa'}) — pronto para envios.`, 'sucesso');
     if (dot) dot.className = 'dot on';
     if (txtSide) txtSide.textContent = 'WhatsApp Conectado';
+    if (dotTop) dotTop.className = 'dot on';
+    if (txtTop) txtTop.textContent = 'WA Online';
   } else if (estado.status === 'aguardando_qr' && estado.qrDataUrl) {
     if (imgQr) imgQr.src = estado.qrDataUrl;
     if (boxQr) boxQr.style.display = 'block';
     setStatus('statusWa', 'Aguardando leitura do QR Code pelo celular...');
     if (dot) dot.className = 'dot wait';
     if (txtSide) txtSide.textContent = 'Aguardando QR Code';
+    if (dotTop) dotTop.className = 'dot wait';
+    if (txtTop) txtTop.textContent = 'Ler QR Code';
   } else if (estado.status === 'conectando') {
     if (boxQr) boxQr.style.display = 'none';
     setStatus('statusWa', 'Iniciando conexão com o WhatsApp (aguarde)...');
     if (dot) dot.className = 'dot wait';
     if (txtSide) txtSide.textContent = 'Conectando...';
+    if (dotTop) dotTop.className = 'dot wait';
+    if (txtTop) txtTop.textContent = 'Conectando...';
   } else {
     if (boxQr) boxQr.style.display = 'none';
     setStatus('statusWa', 'Status: Desconectado. Clique em "Conectar / Gerar QR Code".');
     if (dot) dot.className = 'dot';
     if (txtSide) txtSide.textContent = 'WhatsApp Desconectado';
+    if (dotTop) dotTop.className = 'dot';
+    if (txtTop) txtTop.textContent = 'WA Offline';
   }
 }
 
@@ -1354,44 +1527,51 @@ function renderizarContatosWa() {
 
   const div = document.getElementById('listaContatosWa');
   if (!contatos.length) {
-    div.innerHTML = '<div class="status">Nenhum contato cadastrado ainda.</div>';
+    div.innerHTML = '<div class="status" style="margin-top:0;">Nenhum destinatário cadastrado ainda.</div>';
     return;
   }
 
-  const todosPresets = [];
-  (configAtual.arquivos || []).forEach(a => {
-    (a.presets || []).forEach(p => todosPresets.push({ id: p.id, rotulo: `${a.nomeArquivo} → ${p.nome}` }));
-  });
+  const gruposPlanilhas = (configAtual.arquivos || [])
+    .filter(a => (a.presets || []).length > 0)
+    .map(a => ({ nomeArquivo: a.nomeArquivo, presets: a.presets }));
 
   div.innerHTML = contatos.map(c => {
     const modoSel = c.modoRecebimento === 'selecionados';
     const permitidos = new Set(c.presetsPermitidos || []);
     return `
-      <div class="preset-item" style="flex-direction:column; align-items:stretch; gap:8px;">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <div>
-            <strong>${c.nome}</strong> — <code>${c.numero}</code>
-            ${c.ativo ? `<span style="color:var(--success); font-size:12px; margin-left:6px;">● ${modoSel ? `Recebe ${permitidos.size} relatório(s)` : 'Recebe TODOS'}</span>` : '<span style="color:var(--text-muted); font-size:12px; margin-left:6px;">○ Pausado</span>'}
-            ${c.isAdmin ? '<span class="tag-admin" style="margin-left:6px;">ADMIN</span>' : ''}
+      <div class="preset-item" style="flex-direction:column; align-items:stretch; gap:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <strong style="font-size:14px;">${c.nome}</strong>
+            <code style="background:var(--bg-surface); padding:2px 7px; border-radius:5px; border:1px solid var(--border);">${c.numero}</code>
+            ${c.ativo ? `<span class="tag-gerado">${modoSel ? `Recebe ${permitidos.size} relatório(s)` : 'Recebe TODOS'}</span>` : '<span class="tag-manual">Pausado</span>'}
+            ${c.isAdmin ? '<span class="tag-admin">ADMIN</span>' : ''}
           </div>
-          <div style="display:flex; gap:8px; align-items:center;">
-            <select onchange="alterarModoRelatoriosContato('${c.id}', this.value)" style="font-size:12px; padding:4px 6px;">
+          <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+            <select onchange="alterarModoRelatoriosContato('${c.id}', this.value)" style="height:32px; font-size:12px; padding:0 8px;">
               <option value="todos" ${!modoSel ? 'selected' : ''}>Receber: Todos os PDFs</option>
               <option value="selecionados" ${modoSel ? 'selected' : ''}>Receber: Escolher relatórios...</option>
             </select>
-            <label style="font-size:12px; cursor:pointer;"><input type="checkbox" ${c.ativo ? 'checked' : ''} onchange="alterarFlagContato('${c.id}', 'ativo', this.checked)" /> Ativo</label>
-            <label style="font-size:12px; cursor:pointer;"><input type="checkbox" ${c.isAdmin ? 'checked' : ''} onchange="alterarFlagContato('${c.id}', 'isAdmin', this.checked)" /> Admin</label>
+            <label class="field-inline" style="cursor:pointer;"><input type="checkbox" class="switch-input" ${c.ativo ? 'checked' : ''} onchange="alterarFlagContato('${c.id}', 'ativo', this.checked)" /> Ativo</label>
+            <label class="field-inline" style="cursor:pointer;"><input type="checkbox" ${c.isAdmin ? 'checked' : ''} onchange="alterarFlagContato('${c.id}', 'isAdmin', this.checked)" /> Admin</label>
             <button class="danger" onclick="removerContatoWa('${c.id}')">Excluir</button>
           </div>
         </div>
         ${modoSel ? `
-          <div style="background:var(--bg-surface); border:1px solid var(--border-strong); border-radius:6px; padding:8px 10px; display:flex; flex-wrap:wrap; gap:12px; font-size:12px;">
-            ${todosPresets.length ? todosPresets.map(pr => `
-              <label style="cursor:pointer; display:flex; align-items:center; gap:5px;">
-                <input type="checkbox" ${permitidos.has(pr.id) ? 'checked' : ''} onchange="togglePresetDoContato('${c.id}', '${pr.id}', this.checked)" />
-                <span>${pr.rotulo}</span>
-              </label>
-            `).join('') : '<span style="color:var(--text-muted);">Nenhum relatório cadastrado nas planilhas ainda.</span>'}
+          <div style="background:var(--bg-surface); border:1px solid var(--border); border-radius:8px; padding:10px 12px; display:flex; flex-direction:column; gap:8px;">
+            ${gruposPlanilhas.length ? gruposPlanilhas.map(gr => `
+              <div style="display:flex; flex-direction:column; gap:5px; padding-bottom:6px; border-bottom:1px dashed var(--border);">
+                <strong style="font-size:11.5px; color:var(--primary); text-transform:uppercase; letter-spacing:0.4px;">${gr.nomeArquivo}</strong>
+                <div style="display:flex; flex-wrap:wrap; gap:12px; font-size:12.5px;">
+                  ${gr.presets.map(pr => `
+                    <label style="cursor:pointer; display:inline-flex; align-items:center; gap:5px;">
+                      <input type="checkbox" ${permitidos.has(pr.id) ? 'checked' : ''} onchange="togglePresetDoContato('${c.id}', '${pr.id}', this.checked)" />
+                      <span>${pr.nome}</span>
+                    </label>
+                  `).join('')}
+                </div>
+              </div>
+            `).join('') : '<span style="color:var(--text-muted); font-size:12px;">Nenhum relatório cadastrado nas planilhas ainda.</span>'}
           </div>
         ` : ''}
       </div>
@@ -1616,36 +1796,39 @@ document.getElementById('btnSalvarSistema').addEventListener('click', async () =
 
 function desenharListaArmazenamento(dados) {
   document.getElementById('resumoEspaco').textContent =
-    `PDFs salvos: ${formatarBytes(dados.totalBytesPdfs)} (${dados.lotes.length} lote/item)  |  Backups temporários: ${formatarBytes(dados.totalBytesBackups)} (${dados.qtdBackups} arq.)`;
+    `PDFs emitidos: ${formatarBytes(dados.totalBytesPdfs)} (${dados.lotes.length} lote/item)  •  Backups isolados: ${formatarBytes(dados.totalBytesBackups)} (${dados.qtdBackups} arq.)`;
   window._backupsDir = dados.backupsDir;
 
   const div = document.getElementById('listaArmazenamento');
   if (!dados.lotes.length) {
-    div.innerHTML = '<div class="status">Nenhum PDF armazenado no momento.</div>';
+    div.innerHTML = '<div class="status" style="margin-top:0;">Nenhum PDF armazenado no momento.</div>';
     return;
   }
-  div.innerHTML = dados.lotes.map(l => `
-    <div style="border:1px solid var(--border); border-radius:8px; padding:10px 12px; margin-bottom:10px; background:var(--bg-subtle);">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-        <div>
-          <strong>📁 ${l.nomeLote}</strong>
-          <span style="font-size:12px; color:var(--text-muted); margin-left:8px;">${new Date(l.dataMs).toLocaleString('pt-BR')} • ${formatarBytes(l.totalBytes)}</span>
+  div.innerHTML = dados.lotes.map((l, idx) => `
+    <details class="lote-accordion" ${idx === 0 ? 'open' : ''}>
+      <summary>
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <strong style="font-size:13.5px;">${l.nomeLote}</strong>
+          <span class="tag-admin">${l.arquivos.length} PDF(s) • ${formatarBytes(l.totalBytes)}</span>
+          <span style="font-size:12px; color:var(--text-muted);">${new Date(l.dataMs).toLocaleString('pt-BR')}</span>
         </div>
-        <div style="display:flex; gap:6px;">
+        <div style="display:flex; gap:6px;" onclick="event.stopPropagation();">
           ${!l.avulso ? `<button class="ghost sm" onclick="abrirArquivo('${l.caminhoLote.replace(/\\/g, '\\\\')}')">Abrir Pasta</button>` : ''}
-          <button class="danger" onclick="excluirItemDisco('${l.caminhoLote.replace(/\\/g, '\\\\')}', '${l.nomeLote}')">Excluir ${l.avulso ? 'Arquivo' : 'Pasta'}</button>
+          <button class="danger" onclick="excluirItemDisco('${l.caminhoLote.replace(/\\/g, '\\\\')}', '${l.nomeLote}')">Excluir ${l.avulso ? 'Item' : 'Lote'}</button>
         </div>
-      </div>
-      ${l.arquivos.map(a => `
-        <div style="display:flex; justify-content:space-between; align-items:center; padding:6px 9px; background:var(--bg-surface); border:1px solid var(--border); border-radius:6px; margin-top:4px; font-size:12px;">
-          <span>📄 ${a.nome} (${formatarBytes(a.tamanho)})</span>
-          <div style="display:flex; gap:6px;">
-            <button class="sm" onclick="abrirArquivo('${a.caminho.replace(/\\/g, '\\\\')}')">Visualizar</button>
-            ${!l.avulso ? `<button class="danger" onclick="excluirItemDisco('${a.caminho.replace(/\\/g, '\\\\')}', '${a.nome}')">Excluir</button>` : ''}
+      </summary>
+      <div class="lote-acc-body">
+        ${l.arquivos.map(a => `
+          <div style="display:flex; justify-content:space-between; align-items:center; padding:7px 11px; background:var(--bg-surface); border:1px solid var(--border); border-radius:7px; margin-top:5px; font-size:12.5px;">
+            <span><strong>${a.nome}</strong> <span style="color:var(--text-muted);">(${formatarBytes(a.tamanho)})</span></span>
+            <div style="display:flex; gap:6px;">
+              <button class="sec sm" onclick="abrirArquivo('${a.caminho.replace(/\\/g, '\\\\')}')">Visualizar PDF</button>
+              ${!l.avulso ? `<button class="danger" onclick="excluirItemDisco('${a.caminho.replace(/\\/g, '\\\\')}', '${a.nome}')">Excluir</button>` : ''}
+            </div>
           </div>
-        </div>
-      `).join('')}
-    </div>
+        `).join('')}
+      </div>
+    </details>
   `).join('');
 }
 
@@ -1695,6 +1878,7 @@ document.getElementById('btnLimparBackups').addEventListener('click', async () =
 // --- INICIALIZAÇÃO ---
 (async () => {
   aplicarTemaSalvo();
+  aplicarEstadoMenuLateral();
   configAtual = await ipcRenderer.invoke('obter-config');
   renderizarInterfaceConfig();
   sincronizarConfigSistemaUi();
