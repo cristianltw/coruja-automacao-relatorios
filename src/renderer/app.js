@@ -284,23 +284,60 @@ function atualizarResumoEtapas() {
   document.getElementById('resQtdLote').textContent = `${ultimoLoteGerado.length} PDF(s)`;
 }
 
+function obterListaAgendamentosUi() {
+  if (Array.isArray(configAtual.agendamentos) && configAtual.agendamentos.length > 0) {
+    return configAtual.agendamentos;
+  }
+  if (configAtual.agendamento) {
+    return [{
+      id: 'ag_padrao',
+      nome: 'Rotina Principal',
+      ...configAtual.agendamento
+    }];
+  }
+  return [{
+    id: 'ag_' + Date.now(),
+    nome: 'Rotina Principal',
+    ativo: false,
+    horario: '17:30',
+    diasSemana: [1, 2, 3, 4, 5],
+    enviarWhatsapp: true,
+    desligarApos: false
+  }];
+}
+
 function atualizarDashboard() {
   const arquivos = configAtual.arquivos || [];
   const ativos = arquivos.filter(a => a.ativoGlobal !== false);
   const totalRel = ativos.reduce((acc, a) => acc + (a.presets || []).filter(p => p.selecionado).length, 0);
   const contatosAtivos = (configAtual.contatos || []).filter(c => c.ativo).length;
-  const ag = configAtual.agendamento || {};
+
+  const listaAg = obterListaAgendamentosUi();
+  const agsAtivos = listaAg.filter(a => a && a.ativo).sort((a, b) => String(a.horario || '').localeCompare(String(b.horario || '')));
+  const agoraHHMM = new Date().toTimeString().slice(0, 5);
+  const proxHoje = agsAtivos.find(a => a.horario >= agoraHHMM) || agsAtivos[0] || null;
 
   document.getElementById('kpiPlanilhas').textContent = ativos.length;
   document.getElementById('kpiRelatorios').textContent = totalRel;
   document.getElementById('kpiContatos').textContent = contatosAtivos;
-  document.getElementById('kpiAgendador').textContent = ag.ativo ? ag.horario : 'Desativado';
-  document.getElementById('kpiAgendadorSub').textContent = ag.ativo
-    ? (ag.desligarApos ? 'Ativo • Desliga PC após envio' : 'Ativo • Disparo automático')
-    : 'Configure em Agendamento';
+
+  if (!agsAtivos.length) {
+    document.getElementById('kpiAgendador').textContent = 'Desativado';
+    document.getElementById('kpiAgendadorSub').textContent = `${listaAg.length} programação(ões) cadastrada(s)`;
+  } else if (agsAtivos.length === 1) {
+    document.getElementById('kpiAgendador').textContent = agsAtivos[0].horario;
+    document.getElementById('kpiAgendadorSub').textContent = `${agsAtivos[0].nome || 'Rotina'} • ${agsAtivos[0].desligarApos ? 'Desliga PC após' : 'Ativo'}`;
+  } else {
+    document.getElementById('kpiAgendador').textContent = `${agsAtivos.length} Horários`;
+    document.getElementById('kpiAgendadorSub').textContent = `Próximo: ${proxHoje.horario} (${agsAtivos.map(a => a.horario).join(', ')})`;
+  }
 
   const txtAgTop = document.getElementById('txtAgTop');
-  if (txtAgTop) txtAgTop.textContent = ag.ativo ? ag.horario : 'Agendador Off';
+  if (txtAgTop) {
+    txtAgTop.textContent = !agsAtivos.length
+      ? 'Agendador Off'
+      : (agsAtivos.length === 1 ? agsAtivos[0].horario : `${agsAtivos.length} rotinas (${proxHoje.horario})`);
+  }
 
   const ult = configAtual.ultimaExecucaoAuto;
   if (ult) {
@@ -1535,28 +1572,53 @@ function renderizarContatosWa() {
     .filter(a => (a.presets || []).length > 0)
     .map(a => ({ nomeArquivo: a.nomeArquivo, presets: a.presets }));
 
+  const listaAgendamentos = obterListaAgendamentosUi();
+
   div.innerHTML = contatos.map(c => {
     const modoSel = c.modoRecebimento === 'selecionados';
     const permitidos = new Set(c.presetsPermitidos || []);
+    const modoAgSel = c.modoAgendamentos === 'selecionados';
+    const agsPermitidos = new Set(c.agendamentosPermitidos || []);
+
     return `
       <div class="preset-item" style="flex-direction:column; align-items:stretch; gap:10px;">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
             <strong style="font-size:14px;">${c.nome}</strong>
             <code style="background:var(--bg-surface); padding:2px 7px; border-radius:5px; border:1px solid var(--border);">${c.numero}</code>
-            ${c.ativo ? `<span class="tag-gerado">${modoSel ? `Recebe ${permitidos.size} relatório(s)` : 'Recebe TODOS'}</span>` : '<span class="tag-manual">Pausado</span>'}
+            ${c.ativo ? `<span class="tag-gerado">${modoSel ? `${permitidos.size} relatório(s)` : 'Todos os PDFs'}</span>` : '<span class="tag-manual">Pausado</span>'}
+            ${c.ativo ? `<span class="tag-admin">${modoAgSel ? `${agsPermitidos.size} rotina(s)` : 'Todas as rotinas'}</span>` : ''}
             ${c.isAdmin ? '<span class="tag-admin">ADMIN</span>' : ''}
           </div>
-          <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
             <select onchange="alterarModoRelatoriosContato('${c.id}', this.value)" style="height:32px; font-size:12px; padding:0 8px;">
-              <option value="todos" ${!modoSel ? 'selected' : ''}>Receber: Todos os PDFs</option>
-              <option value="selecionados" ${modoSel ? 'selected' : ''}>Receber: Escolher relatórios...</option>
+              <option value="todos" ${!modoSel ? 'selected' : ''}>PDFs: Receber Todos</option>
+              <option value="selecionados" ${modoSel ? 'selected' : ''}>PDFs: Escolher relatórios...</option>
+            </select>
+            <select onchange="alterarModoAgendamentosContato('${c.id}', this.value)" style="height:32px; font-size:12px; padding:0 8px;">
+              <option value="todos" ${!modoAgSel ? 'selected' : ''}>Rotinas: Todas as agendadas</option>
+              <option value="selecionados" ${modoAgSel ? 'selected' : ''}>Rotinas: Escolher horários...</option>
             </select>
             <label class="field-inline" style="cursor:pointer;"><input type="checkbox" class="switch-input" ${c.ativo ? 'checked' : ''} onchange="alterarFlagContato('${c.id}', 'ativo', this.checked)" /> Ativo</label>
             <label class="field-inline" style="cursor:pointer;"><input type="checkbox" ${c.isAdmin ? 'checked' : ''} onchange="alterarFlagContato('${c.id}', 'isAdmin', this.checked)" /> Admin</label>
             <button class="danger" onclick="removerContatoWa('${c.id}')">Excluir</button>
           </div>
         </div>
+
+        ${modoAgSel ? `
+          <div style="background:var(--bg-surface); border:1px solid var(--border); border-radius:8px; padding:10px 12px; display:flex; flex-direction:column; gap:6px;">
+            <strong style="font-size:11.5px; color:var(--primary); text-transform:uppercase; letter-spacing:0.4px;">Rotinas Agendadas que Disparam para ${c.nome}:</strong>
+            <div style="display:flex; flex-wrap:wrap; gap:12px; font-size:12.5px;">
+              ${listaAgendamentos.map(ag => `
+                <label style="cursor:pointer; display:inline-flex; align-items:center; gap:6px; background:var(--bg-subtle); padding:4px 10px; border-radius:6px; border:1px solid var(--border);">
+                  <input type="checkbox" ${agsPermitidos.has(ag.id) ? 'checked' : ''} onchange="toggleAgendamentoDoContato('${c.id}', '${ag.id}', this.checked)" />
+                  <span><strong>${ag.nome || 'Rotina'}</strong> (${ag.horario || '--:--'}${ag.ativo ? '' : ' • off'})</span>
+                </label>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
+
         ${modoSel ? `
           <div style="background:var(--bg-surface); border:1px solid var(--border); border-radius:8px; padding:10px 12px; display:flex; flex-direction:column; gap:8px;">
             ${gruposPlanilhas.length ? gruposPlanilhas.map(gr => `
@@ -1605,7 +1667,7 @@ document.getElementById('btnSalvarMsgWa').addEventListener('click', async () => 
     enviarMsgInicial
   });
   atualizarPreviaMsgWa();
-  await avisar('Preferência de mensagem inicial salva com sucesso!');
+  mostrarToast('Mensagem inicial salva com sucesso!', 'sucesso');
 });
 
 document.getElementById('btnAdicionarContato').addEventListener('click', async () => {
@@ -1615,12 +1677,23 @@ document.getElementById('btnAdicionarContato').addEventListener('click', async (
   const isAdmin = document.getElementById('chkContatoAdmin').checked;
   if (!nome || numero.length < 10) return avisar('Informe o nome e o telefone com DDD (ex: 15999998888).');
 
-  const contatos = [...(configAtual.contatos || []), { id: 'ct_' + Date.now(), nome, numero, ativo, isAdmin, modoRecebimento: 'todos', presetsPermitidos: [] }];
+  const contatos = [...(configAtual.contatos || []), {
+    id: 'ct_' + Date.now(),
+    nome,
+    numero,
+    ativo,
+    isAdmin,
+    modoRecebimento: 'todos',
+    presetsPermitidos: [],
+    modoAgendamentos: 'todos',
+    agendamentosPermitidos: []
+  }];
   configAtual = await ipcRenderer.invoke('salvar-contatos', { contatos });
   document.getElementById('txtNomeContato').value = '';
   document.getElementById('txtNumeroContato').value = '';
   renderizarContatosWa();
   atualizarDashboard();
+  mostrarToast(`Contato "${nome}" cadastrado!`, 'sucesso');
 });
 
 window.alterarFlagContato = async (id, campo, valor) => {
@@ -1642,6 +1715,23 @@ window.togglePresetDoContato = async (contatoId, presetId, marcado) => {
     const atual = new Set(c.presetsPermitidos || []);
     if (marcado) atual.add(presetId); else atual.delete(presetId);
     return { ...c, presetsPermitidos: [...atual] };
+  });
+  configAtual = await ipcRenderer.invoke('salvar-contatos', { contatos });
+  renderizarContatosWa();
+};
+
+window.alterarModoAgendamentosContato = async (id, modoAgendamentos) => {
+  const contatos = (configAtual.contatos || []).map(c => c.id === id ? { ...c, modoAgendamentos } : c);
+  configAtual = await ipcRenderer.invoke('salvar-contatos', { contatos });
+  renderizarContatosWa();
+};
+
+window.toggleAgendamentoDoContato = async (contatoId, agendamentoId, marcado) => {
+  const contatos = (configAtual.contatos || []).map(c => {
+    if (c.id !== contatoId) return c;
+    const atual = new Set(c.agendamentosPermitidos || []);
+    if (marcado) atual.add(agendamentoId); else atual.delete(agendamentoId);
+    return { ...c, agendamentosPermitidos: [...atual] };
   });
   configAtual = await ipcRenderer.invoke('salvar-contatos', { contatos });
   renderizarContatosWa();
@@ -1685,52 +1775,174 @@ document.getElementById('btnEnviarLoteWa').addEventListener('click', async () =>
   }
 });
 
-// --- AGENDAMENTO & DESLIGAMENTO ---
+// --- AGENDAMENTO MULTI-ROTINAS & DESLIGAMENTO ---
+let rascunhoAgendamentos = null;
+
+function sincronizarRascunhoAgendamentos() {
+  rascunhoAgendamentos = JSON.parse(JSON.stringify(obterListaAgendamentosUi()));
+}
+
+function desenharCartoesProgramacoes() {
+  if (!rascunhoAgendamentos) sincronizarRascunhoAgendamentos();
+  const container = document.getElementById('listaProgramacoesAg');
+  if (!container) return;
+
+  const diasOpcoes = [
+    { v: 1, lbl: 'Seg' }, { v: 2, lbl: 'Ter' }, { v: 3, lbl: 'Qua' },
+    { v: 4, lbl: 'Qui' }, { v: 5, lbl: 'Sex' }, { v: 6, lbl: 'Sáb' }, { v: 0, lbl: 'Dom' }
+  ];
+
+  container.innerHTML = rascunhoAgendamentos.map((ag, idx) => {
+    const diasSet = new Set(Array.isArray(ag.diasSemana) ? ag.diasSemana : [1, 2, 3, 4, 5]);
+    return `
+      <div style="border: 1.5px solid ${ag.ativo ? 'var(--primary)' : 'var(--border-strong)'}; border-radius: var(--radius-md); padding: 15px 16px; background: var(--bg-subtle); display: flex; flex-direction: column; gap: 12px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+          <div style="display: flex; align-items: center; gap: 10px; flex: 1; min-width: 240px;">
+            <input type="checkbox" class="switch-input" ${ag.ativo ? 'checked' : ''} onchange="atualizarCampoRascunhoAg(${idx}, 'ativo', this.checked)" title="Ativar ou pausar esta programação" />
+            <input type="text" value="${(ag.nome || `Programação ${idx + 1}`).replace(/"/g, '&quot;')}" oninput="atualizarCampoRascunhoAg(${idx}, 'nome', this.value, false)" placeholder="Nome da rotina (Ex: Manhã / Fechamento)" style="font-weight: 700; flex: 1; max-width: 280px;" />
+            <span class="${ag.ativo ? 'tag-gerado' : 'tag-manual'}">${ag.ativo ? 'Ativa' : 'Pausada'}</span>
+          </div>
+
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <label class="field-inline">
+              Horário:
+              <input type="time" value="${ag.horario || '17:30'}" onchange="atualizarCampoRascunhoAg(${idx}, 'horario', this.value, false)" style="font-size: 15px; font-weight: 800; height: 36px;" />
+            </label>
+            <button type="button" class="sec sm" onclick="testarProgramacaoEspecifica('${ag.id}', '${(ag.nome || `Programação ${idx + 1}`).replace(/'/g, '')}')" title="Testar disparo respeitando os contatos vinculados a esta rotina">Testar Esta</button>
+            ${rascunhoAgendamentos.length > 1 ? `<button type="button" class="danger" onclick="removerProgramacaoAg(${idx})">Remover</button>` : ''}
+          </div>
+        </div>
+
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+          <div class="day-pills">
+            ${diasOpcoes.map(d => `
+              <label class="day-pill">
+                <input type="checkbox" ${diasSet.has(d.v) ? 'checked' : ''} onchange="toggleDiaRascunhoAg(${idx}, ${d.v}, this.checked)" />
+                <span>${d.lbl}</span>
+              </label>
+            `).join('')}
+          </div>
+
+          <div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap;">
+            <label class="field-inline" style="cursor: pointer;">
+              <input type="checkbox" class="switch-input" ${ag.enviarWhatsapp !== false ? 'checked' : ''} onchange="atualizarCampoRascunhoAg(${idx}, 'enviarWhatsapp', this.checked, false)" />
+              <span>Enviar no WhatsApp</span>
+            </label>
+            <label class="field-inline" style="cursor: pointer; color: var(--warning-text);">
+              <input type="checkbox" class="switch-input" ${ag.desligarApos ? 'checked' : ''} onchange="atualizarCampoRascunhoAg(${idx}, 'desligarApos', this.checked, false)" />
+              <span>Desligar PC após concluir</span>
+            </label>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+window.atualizarCampoRascunhoAg = (idx, campo, valor, redesenhar = true) => {
+  if (!rascunhoAgendamentos || !rascunhoAgendamentos[idx]) return;
+  rascunhoAgendamentos[idx][campo] = valor;
+  if (redesenhar) desenharCartoesProgramacoes();
+};
+
+window.toggleDiaRascunhoAg = (idx, diaNum, marcado) => {
+  if (!rascunhoAgendamentos || !rascunhoAgendamentos[idx]) return;
+  const setDias = new Set(rascunhoAgendamentos[idx].diasSemana || []);
+  if (marcado) setDias.add(diaNum); else setDias.delete(diaNum);
+  rascunhoAgendamentos[idx].diasSemana = [...setDias];
+};
+
+window.adicionarNovaProgramacao = () => {
+  if (!rascunhoAgendamentos) sincronizarRascunhoAgendamentos();
+  const num = rascunhoAgendamentos.length + 1;
+  rascunhoAgendamentos.push({
+    id: 'ag_' + Date.now() + '_' + num,
+    nome: `Rotina ${num}`,
+    ativo: true,
+    horario: '08:30',
+    diasSemana: [1, 2, 3, 4, 5],
+    enviarWhatsapp: true,
+    desligarApos: false
+  });
+  desenharCartoesProgramacoes();
+  mostrarToast('Nova programação adicionada — ajuste o horário e clique em Salvar!', 'info');
+};
+
+window.removerProgramacaoAg = async (idx) => {
+  if (!rascunhoAgendamentos || rascunhoAgendamentos.length <= 1) return;
+  const alvo = rascunhoAgendamentos[idx];
+  if (!(await confirmar(`Remover a programação "${alvo.nome || 'Rotina'}" (${alvo.horario})?`))) return;
+  rascunhoAgendamentos.splice(idx, 1);
+  desenharCartoesProgramacoes();
+};
+
 function renderizarTelaAgendamento() {
-  const ag = configAtual.agendamento || { ativo: false, horario: '17:30', diasSemana: [1, 2, 3, 4, 5], enviarWhatsapp: true, desligarApos: false };
-  document.getElementById('chkAgendamentoAtivo').checked = !!ag.ativo;
-  document.getElementById('txtHorarioAgendamento').value = ag.horario || '17:30';
-  document.getElementById('chkAgEnviarWa').checked = ag.enviarWhatsapp !== false;
-  document.getElementById('chkAgDesligarPc').checked = !!ag.desligarApos;
+  sincronizarRascunhoAgendamentos();
+  desenharCartoesProgramacoes();
 
-  const diasSet = new Set(ag.diasSemana || [1, 2, 3, 4, 5]);
-  document.querySelectorAll('.chkDiaSem').forEach(chk => { chk.checked = diasSet.has(Number(chk.value)); });
-
-  if (ag.ativo) {
-    setStatus('statusAgendamento', `⏰ Agendador ATIVO — Disparo programado às ${ag.horario} (Prevenção de suspensão ligada).`, 'sucesso');
+  const ativos = rascunhoAgendamentos.filter(a => a.ativo);
+  if (ativos.length > 0) {
+    const resumoHorarios = ativos
+      .sort((a, b) => String(a.horario).localeCompare(String(b.horario)))
+      .map(a => `${a.nome || 'Rotina'} às ${a.horario}`)
+      .join('  •  ');
+    setStatus('statusAgendamento', `Agendador ATIVO (${ativos.length} programação(ões)): ${resumoHorarios}. Fila anti-atropelo e prevenção de suspensão ligadas.`, 'sucesso');
   } else {
-    setStatus('statusAgendamento', 'Status do Agendador: Desativado.');
+    setStatus('statusAgendamento', 'Status do Agendador: Nenhuma programação ativa no momento.');
   }
 
   const ult = configAtual.ultimaExecucaoAuto;
   if (ult) {
-    if (ult.erro) setStatus('boxUltimaExecAuto', `❌ [${ult.dataHora}] Falha (${ult.origem}): ${ult.erro}`, 'erro');
-    else if (ult.falhas && ult.falhas.length) setStatus('boxUltimaExecAuto', `⚠️ [${ult.dataHora}] ${ult.qtdPdfs} PDF(s) gerados com ${ult.falhas.length} aviso(s).`, 'erro');
-    else setStatus('boxUltimaExecAuto', `✅ [${ult.dataHora}] Sucesso total (${ult.origem})! ${ult.qtdPdfs} PDF(s) processados.`, 'sucesso');
+    if (ult.erro) setStatus('boxUltimaExecAuto', `[${ult.dataHora}] Falha (${ult.origem}): ${ult.erro}`, 'erro');
+    else if (ult.falhas && ult.falhas.length) setStatus('boxUltimaExecAuto', `[${ult.dataHora}] ${ult.qtdPdfs} PDF(s) gerados com ${ult.falhas.length} aviso(s) (${ult.origem}).`, 'erro');
+    else setStatus('boxUltimaExecAuto', `[${ult.dataHora}] Sucesso total (${ult.origem}) — ${ult.qtdPdfs} PDF(s) processados.`, 'sucesso');
   }
 }
 
 document.getElementById('btnSalvarAgendamento').addEventListener('click', async () => {
-  const diasSemana = [...document.querySelectorAll('.chkDiaSem:checked')].map(c => Number(c.value));
-  const agendamento = {
-    ativo: document.getElementById('chkAgendamentoAtivo').checked,
-    horario: document.getElementById('txtHorarioAgendamento').value || '17:30',
-    diasSemana,
-    enviarWhatsapp: document.getElementById('chkAgEnviarWa').checked,
-    desligarApos: document.getElementById('chkAgDesligarPc').checked
-  };
-  if (agendamento.ativo && !diasSemana.length) return avisar('Selecione pelo menos um dia da semana.');
-  configAtual = await ipcRenderer.invoke('salvar-agendamento', agendamento);
+  if (!rascunhoAgendamentos || !rascunhoAgendamentos.length) return;
+  for (const ag of rascunhoAgendamentos) {
+    ag.nome = String(ag.nome || '').trim() || 'Rotina Programada';
+    ag.horario = ag.horario || '17:30';
+    if (ag.ativo && (!Array.isArray(ag.diasSemana) || ag.diasSemana.length === 0)) {
+      return avisar(`Selecione pelo menos um dia da semana na programação "${ag.nome}".`);
+    }
+  }
+  configAtual = await ipcRenderer.invoke('salvar-agendamento', rascunhoAgendamentos);
   renderizarTelaAgendamento();
   atualizarDashboard();
-  await avisar('Agendamento salvo com sucesso!');
+  mostrarToast('Todas as programações foram salvas com sucesso!', 'sucesso');
 });
 
+window.testarProgramacaoEspecifica = async (agendamentoId, nomeRotina) => {
+  // Garante que as alterações em tela sejam salvas antes de testar o vínculo de contatos
+  if (rascunhoAgendamentos) {
+    configAtual = await ipcRenderer.invoke('salvar-agendamento', rascunhoAgendamentos);
+    atualizarDashboard();
+  }
+  if (!(await confirmar(`Testar agora a rotina "${nomeRotina}" (enviando apenas para os contatos vinculados a ela)?`))) return;
+  abrirLoading(`Testando: ${nomeRotina}`, 'Gerando relatórios e filtrando destinatários desta rotina...');
+  try {
+    const res = await ipcRenderer.invoke('executar-rotina-completa-agora', agendamentoId);
+    configAtual = await ipcRenderer.invoke('obter-config');
+    atualizarDashboard();
+    renderizarTelaAgendamento();
+    exibirResultadoLote(res, `Rotina "${nomeRotina}" finalizada! ${res.gerados.length} PDF(s) processados.`);
+  } catch (err) {
+    configAtual = await ipcRenderer.invoke('obter-config');
+    atualizarDashboard();
+    renderizarTelaAgendamento();
+    await avisar(`Erro na rotina "${nomeRotina}": ${err.message}`, 'Erro', 'error');
+  } finally {
+    fecharLoading();
+  }
+};
+
 window.executarRotinaCompletaDashboard = async () => {
-  if (!(await confirmar('Executar agora a Rotina Completa (gerar PDFs de todas as planilhas ativas e enviar no WhatsApp)?'))) return;
+  if (!(await confirmar('Executar agora a Rotina Completa Geral (gerar PDFs de todas as planilhas ativas e enviar no WhatsApp)?'))) return;
   abrirLoading('Executando Rotina Completa', 'Gerando relatórios e preparando envio...');
   try {
-    const res = await ipcRenderer.invoke('executar-rotina-completa-agora');
+    const res = await ipcRenderer.invoke('executar-rotina-completa-agora', null);
     configAtual = await ipcRenderer.invoke('obter-config');
     atualizarDashboard();
     renderizarTelaAgendamento();
@@ -1748,15 +1960,17 @@ window.executarRotinaCompletaDashboard = async () => {
 document.getElementById('btnExecutarRotinaAgora').addEventListener('click', window.executarRotinaCompletaDashboard);
 
 ipcRenderer.on('rotina-auto-status', async (event, dados) => {
-  if (dados.fase === 'iniciada' && dados.origem === 'agendador') {
-    abrirLoading('⏰ Executando Rotina Agendada', 'Iniciando geração automática dos relatórios...');
-  } else if (dados.fase === 'concluida' && dados.origem !== 'manual') {
+  const ehAgendador = String(dados.origem || '').startsWith('agendador');
+  const naoEhManual = !String(dados.origem || '').startsWith('manual');
+  if (dados.fase === 'iniciada' && ehAgendador) {
+    abrirLoading(`Executando ${dados.origem}`, 'Iniciando geração automática na fila...');
+  } else if (dados.fase === 'concluida' && naoEhManual) {
     fecharLoading();
     configAtual = await ipcRenderer.invoke('obter-config');
     atualizarDashboard();
     renderizarTelaAgendamento();
-    exibirResultadoLote(dados, `⏰ Rotina Agendada concluída às ${dados.ultimaExecucaoAuto?.dataHora}!`);
-  } else if (dados.fase === 'erro' && dados.origem !== 'manual') {
+    exibirResultadoLote(dados, `Rotina automática concluída às ${dados.ultimaExecucaoAuto?.dataHora}!`);
+  } else if (dados.fase === 'erro' && naoEhManual) {
     fecharLoading();
     configAtual = await ipcRenderer.invoke('obter-config');
     atualizarDashboard();

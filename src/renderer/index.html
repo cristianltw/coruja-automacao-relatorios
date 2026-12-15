@@ -104,7 +104,7 @@
         <span class="dot" id="dotWaSide"></span>
         <span id="txtWaSide">WhatsApp Desconectado</span>
       </div>
-      <div class="sidebar-version">Coruja v1.2 • LightWay</div>
+      <div class="sidebar-version">Coruja v1.2.1 • LightWay</div>
     </div>
   </aside>
 
@@ -588,7 +588,7 @@
         </div>
       </section>
 
-      <!-- PÁGINA 4: AGENDAMENTO & AUTOMAÇÃO -->
+      <!-- PÁGINA 4: AGENDAMENTO & AUTOMAÇÃO (MÚLTIPLAS PROGRAMAÇÕES + FILA ANTI-ATROPELO) -->
       <section class="page-section" id="pageAgendamento">
         <div class="card">
           <div class="card-header">
@@ -597,66 +597,27 @@
                 <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
               </div>
               <div>
-                <h3>1. Agendador Diário da Rotina Global</h3>
-                <p class="card-sub">Enquanto estiver aberto ou na bandeja do relógio, o Coruja impede a suspensão do PC e dispara no horário exato</p>
+                <h3>1. Programações Diárias da Rotina Global</h3>
+                <p class="card-sub">Crie quantos horários precisar — se duas rotinas coincidirem ou uma estiver em andamento, a fila inteligente aguarda o término sem atropelar</p>
               </div>
             </div>
+            <button type="button" class="sec" id="btnNovaProgramacao" onclick="adicionarNovaProgramacao()">
+              <svg class="ico sm" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              Nova Programação
+            </button>
           </div>
 
-          <div class="grid-2col" style="margin-bottom: 14px;">
-            <label class="option-card" style="align-items: center;">
-              <div class="option-card-text">
-                <strong>Ativar Disparo Automático Diário</strong>
-                <span>Executa todas as planilhas marcadas na Rotina Global</span>
-              </div>
-              <input type="checkbox" class="switch-input" id="chkAgendamentoAtivo" />
-            </label>
-
-            <div class="option-card" style="align-items: center; cursor: default;">
-              <div class="option-card-text">
-                <strong>Horário Programado</strong>
-                <span>Formato 24 horas (horário local do Windows)</span>
-              </div>
-              <input type="time" id="txtHorarioAgendamento" value="17:30" style="font-size: 16px; font-weight: 800; height: 40px; padding: 0 12px;" />
-            </div>
-          </div>
-
-          <div style="margin-bottom: 16px;">
-            <div style="font-size: 12.5px; font-weight: 700; color: var(--text-secondary); margin-bottom: 8px;">Dias da Semana Ativos:</div>
-            <div class="day-pills">
-              <label class="day-pill"><input type="checkbox" class="chkDiaSem" value="1" checked /><span>Seg</span></label>
-              <label class="day-pill"><input type="checkbox" class="chkDiaSem" value="2" checked /><span>Ter</span></label>
-              <label class="day-pill"><input type="checkbox" class="chkDiaSem" value="3" checked /><span>Qua</span></label>
-              <label class="day-pill"><input type="checkbox" class="chkDiaSem" value="4" checked /><span>Qui</span></label>
-              <label class="day-pill"><input type="checkbox" class="chkDiaSem" value="5" checked /><span>Sex</span></label>
-              <label class="day-pill"><input type="checkbox" class="chkDiaSem" value="6" /><span>Sáb</span></label>
-              <label class="day-pill"><input type="checkbox" class="chkDiaSem" value="0" /><span>Dom</span></label>
-            </div>
-          </div>
-
-          <div class="grid-2col" style="margin-bottom: 14px;">
-            <label class="option-card">
-              <div class="option-card-text">
-                <strong>Enviar Automaticamente no WhatsApp</strong>
-                <span>Distribui os PDFs respeitando os relatórios vinculados a cada contato</span>
-              </div>
-              <input type="checkbox" class="switch-input" id="chkAgEnviarWa" checked />
-            </label>
-
-            <label class="option-card warn-card">
-              <div class="option-card-text">
-                <strong>Desligamento Seguro Após o Envio</strong>
-                <span>Verifica se há Excel/Word/PowerPoint abertos e exibe contagem de 60s</span>
-              </div>
-              <input type="checkbox" class="switch-input" id="chkAgDesligarPc" />
-            </label>
-          </div>
+          <!-- LISTA DINÂMICA DE CARTÕES DE AGENDAMENTO -->
+          <div id="listaProgramacoesAg" style="display: flex; flex-direction: column; gap: 14px; margin-bottom: 12px;"></div>
 
           <div class="status" id="statusAgendamento">Status do Agendador: Desativado.</div>
 
           <div class="card-footer">
-            <button class="sec" id="btnExecutarRotinaAgora">Testar Rotina Completa Agora</button>
-            <button class="ok lg" id="btnSalvarAgendamento">Salvar Programação</button>
+            <button type="button" class="sec" id="btnExecutarRotinaAgora">Testar Rotina Completa Geral Agora</button>
+            <button type="button" class="ok lg" id="btnSalvarAgendamento">
+              <svg class="ico sm" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+              Salvar Todas as Programações
+            </button>
           </div>
         </div>
 
@@ -668,7 +629,7 @@
               </div>
               <div>
                 <h3>2. Histórico da Última Execução</h3>
-                <p class="card-sub">Resultado detalhado do último ciclo automático</p>
+                <p class="card-sub">Resultado detalhado do último ciclo processado na fila automática</p>
               </div>
             </div>
           </div>

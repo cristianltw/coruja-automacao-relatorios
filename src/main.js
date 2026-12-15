@@ -12,6 +12,28 @@ let saindoDefinitivamente = false;
 let blockerId = null;
 let cancelamentoSolicitado = false;
 let timerAutoRecolher = null;
+let splashWindow = null;
+
+// --- TRAVA DE INSTÂNCIA ÚNICA (EVITA DUPLICIDADE NA BANDEJA E CONFLITO NO WHATSAPP) ---
+const obteveTravaUnica = app.requestSingleInstanceLock();
+
+if (!obteveTravaUnica) {
+  saindoDefinitivamente = true;
+  app.exit(0);
+} else {
+  app.on('second-instance', () => {
+    clearTimeout(timerAutoRecolher);
+    if (splashWindow && !splashWindow.isDestroyed()) {
+      splashWindow.focus();
+      return;
+    }
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      if (!mainWindow.isVisible()) mainWindow.show();
+      mainWindow.focus();
+    }
+  });
+}
 
 function criarImagemIconeBandeja() {
   const icoPath = path.join(__dirname, '..', 'assets', 'icon.ico');
@@ -150,7 +172,7 @@ function salvarConfig(cfg) {
 }
 
 function criarJanelaPrincipal() {
-  const splashWin = new BrowserWindow({
+  const splashWin = splashWindow = new BrowserWindow({
     width: 480,
     height: 350,
     frame: false,
@@ -676,11 +698,18 @@ function filtrarPdfsParaContato(contato, arquivosPdf) {
   });
 }
 
-async function dispararEnvioLoteWhatsApp(arquivosPdf, resetarFlagCancelamento = false) {
+async function dispararEnvioLoteWhatsApp(arquivosPdf, resetarFlagCancelamento = false, agendamentoId = null) {
   if (resetarFlagCancelamento) cancelamentoSolicitado = false;
 
   const cfg = carregarConfig();
-  const destinatariosAtivos = (cfg.contatos || []).filter(c => c.ativo);
+  const destinatariosAtivos = (cfg.contatos || []).filter(c => {
+    if (!c.ativo) return false;
+    if (agendamentoId && c.modoAgendamentos === 'selecionados') {
+      const permitidos = Array.isArray(c.agendamentosPermitidos) ? c.agendamentosPermitidos : [];
+      return permitidos.includes(agendamentoId);
+    }
+    return true;
+  });
   const admins = (cfg.contatos || []).filter(c => c.isAdmin);
 
   if (!destinatariosAtivos.length) {
@@ -810,17 +839,18 @@ function atualizarBloqueioSuspensao(ativo) {
   }
 }
 
-async function executarRotinaCompletaAutomatica(origem = 'agendador') {
+async function executarRotinaCompletaAutomatica(origem = 'agendador', agendamento = null) {
   if (rotinaEmExecucao) throw new Error('Uma rotina já está em andamento.');
   rotinaEmExecucao = true;
 
   const cfg = carregarConfig();
-  const ag = cfg.agendamento || {};
+  const ag = agendamento || obterAgendamentosConfig(cfg)[0] || cfg.agendamento || {};
+  const nomeRotina = ag.nome ? `${origem} • ${ag.nome}` : origem;
   const enviarWa = ag.enviarWhatsapp !== false;
   const desligar = origem === 'agendador' ? !!ag.desligarApos : !!ag.desligarNoTeste;
 
   if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('rotina-auto-status', { fase: 'iniciada', origem });
+    mainWindow.webContents.send('rotina-auto-status', { fase: 'iniciada', origem: nomeRotina });
   }
 
   try {
@@ -844,26 +874,28 @@ async function executarRotinaCompletaAutomatica(origem = 'agendador') {
 
     let resultadoWa = { totalEnvios: 0, falhas: [] };
     if (enviarWa) {
-      resultadoWa = await dispararEnvioLoteWhatsApp(todosGerados);
+      resultadoWa = await dispararEnvioLoteWhatsApp(todosGerados, false, ag.id || null);
     }
 
     // Grava histórico da última execução
     const cfgPos = carregarConfig();
     cfgPos.ultimaExecucaoAuto = {
       dataHora: new Date().toLocaleString('pt-BR'),
-      origem,
+      origem: nomeRotina,
       qtdPdfs: todosGerados.length,
       falhas: resultadoWa.falhas
     };
     salvarConfig(cfgPos);
 
+    // Só aciona desligamento se não houver outra rotina aguardando na fila
+    const temMaisNaFila = filaRotinas.length > 0;
     const payloadFim = {
       ok: true,
       pastaLote,
       gerados: todosGerados,
       falhas: resultadoWa.falhas,
       ultimaExecucaoAuto: cfgPos.ultimaExecucaoAuto,
-      iniciarContagemDesligamento: desligar && resultadoWa.falhas.length === 0
+      iniciarContagemDesligamento: desligar && resultadoWa.falhas.length === 0 && !temMaisNaFila
     };
 
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -956,45 +988,102 @@ ipcMain.handle('cancelar-desligamento', () => {
   return { cancelado: true };
 });
 
-ipcMain.handle('salvar-agendamento', (event, agendamento) => {
+ipcMain.handle('salvar-agendamento', (event, dados) => {
   const cfg = carregarConfig();
-  cfg.agendamento = agendamento;
+  const lista = Array.isArray(dados) ? dados : [dados];
+  cfg.agendamentos = lista;
+  cfg.agendamento = lista[0] || { ativo: false, horario: '17:30', diasSemana: [1, 2, 3, 4, 5], enviarWhatsapp: true, desligarApos: false };
   salvarConfig(cfg);
-  atualizarBloqueioSuspensao(!!agendamento.ativo);
+  atualizarBloqueioSuspensao(lista.some(a => a && a.ativo));
   return cfg;
 });
 
-ipcMain.handle('executar-rotina-completa-agora', async () => {
-  return await executarRotinaCompletaAutomatica('manual');
+ipcMain.handle('executar-rotina-completa-agora', async (event, agendamentoId = null) => {
+  const cfg = carregarConfig();
+  const agAlvo = agendamentoId
+    ? obterAgendamentosConfig(cfg).find(a => a.id === agendamentoId) || null
+    : null;
+  return await executarRotinaCompletaAutomatica('manual', agAlvo);
 });
+
+const filaRotinas = [];
+const chavesDisparadas = new Set();
+let processandoFila = false;
+
+function obterAgendamentosConfig(cfg) {
+  if (Array.isArray(cfg.agendamentos)) return cfg.agendamentos;
+  if (cfg.agendamento) {
+    return [{
+      id: 'ag_padrao',
+      nome: 'Rotina Principal',
+      ...cfg.agendamento
+    }];
+  }
+  return [];
+}
+
+function enfileirarRotinaAutomatica(origem, agendamento = null) {
+  const jaNaFila = agendamento?.id && filaRotinas.some(item => item.agendamento?.id === agendamento.id);
+  if (jaNaFila) return;
+
+  filaRotinas.push({ origem, agendamento });
+  if (!processandoFila) {
+    processarFilaRotinas().catch(() => {});
+  }
+}
+
+async function processarFilaRotinas() {
+  if (processandoFila) return;
+  processandoFila = true;
+  try {
+    while (filaRotinas.length > 0) {
+      const item = filaRotinas.shift();
+      while (rotinaEmExecucao) {
+        await new Promise(r => setTimeout(r, 1000));
+      }
+      await executarRotinaCompletaAutomatica(item.origem, item.agendamento);
+    }
+  } finally {
+    processandoFila = false;
+  }
+}
 
 function iniciarRelogioAgendador() {
   setInterval(() => {
     const cfg = carregarConfig();
-    const ag = cfg.agendamento;
-    if (!ag || !ag.ativo || rotinaEmExecucao) return;
+    const listaAg = obterAgendamentosConfig(cfg);
+    if (!listaAg.length) return;
 
     const agora = new Date();
     const diaSemana = agora.getDay(); // 0=Dom, 1=Seg ... 6=Sab
-    const diasPermitidos = Array.isArray(ag.diasSemana) ? ag.diasSemana : [1, 2, 3, 4, 5];
-    if (!diasPermitidos.includes(diaSemana)) return;
-
     const hh = String(agora.getHours()).padStart(2, '0');
     const mm = String(agora.getMinutes()).padStart(2, '0');
     const horaAtual = `${hh}:${mm}`;
-    const chaveHoje = `${agora.toISOString().slice(0, 10)}_${horaAtual}`;
+    const dataHoje = agora.toISOString().slice(0, 10);
 
-    if (horaAtual === ag.horario && ultimaChaveDisparo !== chaveHoje) {
-      ultimaChaveDisparo = chaveHoje;
-      executarRotinaCompletaAutomatica('agendador').catch(() => {});
+    // Limpa chaves de dias anteriores para não crescer na memória
+    for (const ch of chavesDisparadas) {
+      if (!ch.includes(dataHoje)) chavesDisparadas.delete(ch);
+    }
+
+    for (const ag of listaAg) {
+      if (!ag || !ag.ativo) continue;
+      const diasPermitidos = Array.isArray(ag.diasSemana) ? ag.diasSemana : [1, 2, 3, 4, 5];
+      if (!diasPermitidos.includes(diaSemana)) continue;
+
+      const chave = `${ag.id}_${dataHoje}_${horaAtual}`;
+      if (horaAtual === ag.horario && !chavesDisparadas.has(chave)) {
+        chavesDisparadas.add(chave);
+        enfileirarRotinaAutomatica('agendador', ag);
+      }
     }
   }, 15000);
 }
 
-app.whenReady().then(() => {
+if (obteveTravaUnica) app.whenReady().then(() => {
   const cfg = carregarConfig();
   excelEngine.limparAntigosAutomatico(cfg.diasRetencao ?? 30);
-  atualizarBloqueioSuspensao(!!cfg.agendamento?.ativo);
+  atualizarBloqueioSuspensao(obterAgendamentosConfig(cfg).some(a => a.ativo));
   criarIconeBandeja();
   criarJanelaPrincipal();
   iniciarRelogioAgendador();
