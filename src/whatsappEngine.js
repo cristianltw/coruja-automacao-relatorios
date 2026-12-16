@@ -3,8 +3,11 @@ const path = require('path');
 const QRCode = require('qrcode');
 const pino = require('pino');
 
-const AUTH_DIR = path.join('C:\\Coruja', 'whatsapp_auth');
-const LOG_FILE = path.join('C:\\Coruja', 'whatsapp_debug.log');
+const { app } = require('electron');
+const DADOS_DIR = app ? path.join(app.getPath('userData'), 'dados') : 'C:\\Coruja';
+const AUTH_DIR = path.join(DADOS_DIR, 'whatsapp_auth');
+const LOG_FILE = path.join(DADOS_DIR, 'whatsapp_debug.log');
+const BAILEYS_LOG_FILE = path.join(DADOS_DIR, 'baileys_interno.log');
 fs.mkdirSync(AUTH_DIR, { recursive: true });
 
 let baileysMod = null;
@@ -176,7 +179,7 @@ async function iniciarWhatsApp(onEvento) {
 
   const logger = pino(
     { level: 'warn' },
-    pino.destination({ dest: path.join('C:\\Coruja', 'baileys_interno.log'), sync: true })
+    pino.destination({ dest: BAILEYS_LOG_FILE, sync: true })
   );
 
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);

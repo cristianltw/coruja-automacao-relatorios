@@ -104,7 +104,7 @@
         <span class="dot" id="dotWaSide"></span>
         <span id="txtWaSide">WhatsApp Desconectado</span>
       </div>
-      <div class="sidebar-version">Coruja v1.2.1 • LightWay</div>
+      <div class="sidebar-version" id="lblVersaoSidebar">Coruja v1.3.0 • LightWay</div>
     </div>
   </aside>
 
@@ -402,10 +402,24 @@
               </div>
             </div>
 
+            <div id="bannerEdicaoPreset" style="display:none; margin-bottom:10px; padding:9px 14px; border-radius:8px; background:var(--warning-bg); color:var(--warning-text); border:1px solid rgba(217,119,6,0.35); align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; font-size:12.5px;">
+              <div>
+                <strong>Modo de Edição Ativo:</strong> alterando o relatório <strong id="lblNomePresetEditando">-</strong> (os vínculos no WhatsApp serão mantidos).
+              </div>
+              <button type="button" class="ghost sm" onclick="cancelarEdicaoPreset()">Cancelar Edição (Criar Novo)</button>
+            </div>
+
             <div class="toolbar-strip" style="background: var(--bg-surface);">
-              <label class="field-inline">Intervalo: <input type="text" id="txtIntervalo" placeholder="Ex: A1:F50" style="width:115px; font-weight:700;" /></label>
-              <label class="field-inline" style="cursor:pointer; font-weight:500;"><input type="checkbox" id="chkCabecalho" checked /> 1ª linha é cabeçalho</label>
-              <label class="field-inline" style="cursor:pointer; font-weight:500;"><input type="checkbox" id="chkExpandir" /> Expandir até o fim</label>
+              <label class="field-inline">Intervalo: <input type="text" id="txtIntervalo" placeholder="Ex: A1:F50" style="width:110px; font-weight:700; text-transform:uppercase;" /></label>
+              <label class="field-inline" style="cursor:pointer; font-weight:500;" title="Indica que a primeira linha selecionada contém os títulos das colunas (usado nos filtros e na Âncora 2D)">
+                <input type="checkbox" id="chkCabecalho" checked /> 1ª linha é cabeçalho
+              </label>
+              <label class="field-inline" style="cursor:pointer; font-weight:500;" title="Desmarque quando houver duas tabelas com colunas diferentes no mesmo PDF para não repetir o cabeçalho da 1ª tabela nas páginas seguintes">
+                <input type="checkbox" id="chkRepetirCabecalho" checked /> Repetir cabeçalho nas págs.
+              </label>
+              <label class="field-inline" style="cursor:pointer; font-weight:500;" title="Expande automaticamente até a última linha preenchida dessas colunas na aba (incluindo blocos separados por linha em branco)">
+                <input type="checkbox" id="chkExpandir" /> Expandir até o fim
+              </label>
               <label class="field-inline">Orientação:
                 <select id="selOrientacao">
                   <option value="auto">Automática</option>
@@ -414,10 +428,11 @@
                 </select>
               </label>
               <div style="margin-left:auto; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                <input type="text" id="txtNomePreset" placeholder="Nome do relatório (Ex: Estoque Ativo)" style="width:230px;" />
+                <input type="text" id="txtNomePreset" placeholder="Nome do relatório (Ex: Estoque Ativo)" style="width:220px;" />
+                <button type="button" class="ghost sm" id="btnCancelarEdicaoInline" onclick="cancelarEdicaoPreset()" style="display:none;">Cancelar</button>
                 <button class="ok" id="btnSalvarPreset">
                   <svg class="ico sm" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
-                  Salvar Relatório
+                  <span id="lblBtnSalvarPreset">Salvar Relatório</span>
                 </button>
               </div>
             </div>
@@ -710,6 +725,26 @@
         </div>
 
         <div class="card">
+          <div class="card-header" style="margin-bottom: 10px; padding-bottom: 10px;">
+            <div class="card-header-left">
+              <div class="card-icon">
+                <svg class="ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              </div>
+              <div>
+                <h3>Atualizações do Coruja</h3>
+                <p class="card-sub">Versão instalada: <strong id="lblVersaoAtualConfig">-</strong> • Atualiza sem perder planilhas, contatos ou sessão do WhatsApp</p>
+              </div>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button type="button" class="sec" id="btnVerificarAtualizacao">Verificar Atualizações</button>
+              <button type="button" class="ok" id="btnBaixarAtualizacao" style="display:none;">Baixar Nova Versão</button>
+              <button type="button" class="ok" id="btnInstalarAtualizacao" style="display:none;">Reiniciar e Instalar</button>
+            </div>
+          </div>
+          <div class="status" id="statusAtualizacao" style="margin-top:0;">Clique em "Verificar Atualizações" para checar se há uma nova versão disponível.</div>
+        </div>
+
+        <div class="card">
           <div class="card-header">
             <div class="card-header-left">
               <div class="card-icon">
@@ -733,6 +768,7 @@
     </div>
   </div>
 
+  <script src="ajudaConteudo.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 {
   "name": "coruja-lightway",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "description": "Automacao de relatorios Excel para PDF e WhatsApp - LightWay",
   "main": "src/main.js",
   "scripts": {
@@ -20,12 +20,22 @@
       "assets/logo_coruja.png",
       "package.json"
     ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "cristianltw",
+        "repo": "coruja-automacao-relatorios"
+      }
+    ],
     "win": {
       "icon": "assets/icon.ico",
+      "artifactName": "Coruja-LightWay-Setup-${version}.${ext}",
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ]
     },
@@ -44,6 +54,7 @@
   "license": "ISC",
   "dependencies": {
     "@whiskeysockets/baileys": "^7.2.1",
+    "electron-updater": "^6.8.11",
     "pino": "^10.4.0",
     "qrcode": "^1.5.4",
     "xlsx": "^0.18.5"

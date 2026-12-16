@@ -2,10 +2,11 @@
 const path = require('path');
 const fs = require('fs');
 const { exec, execFile } = require('child_process');
+const { autoUpdater } = require('electron-updater');
 const excelEngine = require('./excelEngine');
 const whatsappEngine = require('./whatsappEngine');
 
-const CONFIG_PATH = path.join('C:\\Coruja', 'config.json');
+const CONFIG_PATH = path.join(excelEngine.DADOS_DIR, 'config.json');
 let mainWindow = null;
 let trayIcon = null;
 let saindoDefinitivamente = false;
@@ -354,10 +355,24 @@ ipcMain.handle('obter-valores-coluna', async (event, params) => {
   return await excelEngine.obterValoresUnicosColuna(params);
 });
 
-ipcMain.handle('salvar-preset', (event, { arquivoId, preset }) => {
+ipcMain.handle('salvar-preset', (event, { arquivoId, preset, presetId }) => {
   const cfg = carregarConfig();
   const arq = cfg.arquivos.find(a => a.id === arquivoId);
   if (!arq) throw new Error('Arquivo não encontrado na configuração.');
+
+  if (presetId) {
+    const idx = arq.presets.findIndex(p => p.id === presetId);
+    if (idx >= 0) {
+      arq.presets[idx] = {
+        ...arq.presets[idx],
+        ...preset,
+        id: presetId
+      };
+      salvarConfig(cfg);
+      return cfg;
+    }
+  }
+
   arq.presets.push({ id: 'pre_' + Date.now(), selecionado: true, ...preset });
   salvarConfig(cfg);
   return cfg;
@@ -415,6 +430,7 @@ async function processarPlanilhaNoLote(arq, presetsAlvo, pastaLote, usarMultiPre
       preset.expandirLinhas,
       {
         temCabecalho: preset.temCabecalho !== false,
+        forcarColunasMapeadas: preset.forcarColunasMapeadas !== false,
         colunasAtivas: preset.colunasAtivas || null,
         ancoraDinamica: preset.ancoraDinamica || null,
         filtroLinhas: preset.filtroLinhas || null
@@ -447,14 +463,17 @@ async function processarPlanilhaNoLote(arq, presetsAlvo, pastaLote, usarMultiPre
 
     const arquivoPdf = `${baseNome}.pdf`;
     const caminhoPdf = path.join(pastaLote, arquivoPdf);
+    const repetirCab = preset.temCabecalho !== false && preset.repetirCabecalhoPaginas !== false;
 
     preparados.push({
       preset,
       aba: preset.aba,
       intervaloFinal,
-      linhaCabecalho: preset.temCabecalho !== false ? linIni : 0,
+      linhaCabecalho: repetirCab ? linIni : 0,
+      repetirCabecalho: repetirCab,
       paisagem,
       colunasOcultarTemp: audit.colunasOcultarTemp || [],
+      colunasExibirTemp: audit.colunasExibirTemp || [],
       linhasOcultarTemp: audit.linhasOcultarTemp || [],
       linhasExibirTemp: audit.linhasExibirTemp || [],
       arquivoPdf,
@@ -480,23 +499,37 @@ async function processarPlanilhaNoLote(arq, presetsAlvo, pastaLote, usarMultiPre
       if (cancelamentoSolicitado || errCom.message === 'OPERACAO_CANCELADA') {
         checarCancelamento();
       }
+      console.warn('[Coruja] Fallback HTML acionado:', errCom.message);
       for (const item of preparados) {
         checarCancelamento();
-        const html = excelEngine.gerarHtmlRelatorio(item.preset.nome, item.aba, item.linhas, item.preset.temCabecalho !== false);
+        const html = excelEngine.gerarHtmlRelatorio(
+          item.preset.nome,
+          item.aba,
+          item.linhas,
+          item.preset.temCabecalho !== false,
+          item.repetirCabecalho
+        );
         const printWin = new BrowserWindow({ show: false, webPreferences: { offscreen: true } });
         await printWin.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
         const pdfBuffer = await printWin.webContents.printToPDF({ printBackground: true, pageSize: 'A4', landscape: item.paisagem });
         printWin.close();
         fs.writeFileSync(item.caminhoPdf, pdfBuffer);
       }
-      modoGeracao = 'Tabela Padrão (Fallback)';
+      const resumoErro = String(errCom.message || '').replace(/\s+/g, ' ').slice(0, 75);
+      modoGeracao = `Tabela Padrão (Fallback: ${resumoErro})`;
     }
   } else {
     for (let i = 0; i < preparados.length; i++) {
       checarCancelamento();
       const item = preparados[i];
       enviarProgresso(faixaPct.ini + span * (0.4 + 0.55 * (i / preparados.length)), `Renderizando PDF ${item.arquivoPdf}...`);
-      const html = excelEngine.gerarHtmlRelatorio(item.preset.nome, item.aba, item.linhas, item.preset.temCabecalho !== false);
+      const html = excelEngine.gerarHtmlRelatorio(
+        item.preset.nome,
+        item.aba,
+        item.linhas,
+        item.preset.temCabecalho !== false,
+        item.repetirCabecalho
+      );
       const printWin = new BrowserWindow({ show: false, webPreferences: { offscreen: true } });
       await printWin.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
       const pdfBuffer = await printWin.webContents.printToPDF({ printBackground: true, pageSize: 'A4', landscape: item.paisagem });
@@ -598,6 +631,8 @@ ipcMain.handle('obter-armazenamento', () => {
   const cfg = carregarConfig();
   return {
     diasRetencao: cfg.diasRetencao ?? 30,
+    pdfsDir: excelEngine.PDFS_DIR,
+    dadosDir: excelEngine.DADOS_DIR,
     ...excelEngine.listarArquivosArmazenados()
   };
 });
@@ -1096,6 +1131,93 @@ if (obteveTravaUnica) app.whenReady().then(() => {
         }
       });
     }
+
+    // Checa atualizações silenciosamente após 8s (apenas na versão instalada)
+    if (app.isPackaged) {
+      setTimeout(() => {
+        ultimaVerificacaoManual = false;
+        autoUpdater.checkForUpdates().catch(() => {});
+      }, 8000);
+    }
   });
 });
+
+// --- AUTO-UPDATER (GITHUB RELEASES COM PERMISSÃO DO USUÁRIO) ---
+let ultimaVerificacaoManual = false;
+autoUpdater.autoDownload = false;
+autoUpdater.autoInstallOnAppQuit = true;
+
+function enviarStatusAtualizacao(payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('atualizacao-status', payload);
+  }
+}
+
+autoUpdater.on('checking-for-update', () => {
+  enviarStatusAtualizacao({ fase: 'verificando', manual: ultimaVerificacaoManual });
+});
+
+autoUpdater.on('update-available', (info) => {
+  enviarStatusAtualizacao({
+    fase: 'disponivel',
+    versao: info.version,
+    manual: ultimaVerificacaoManual
+  });
+});
+
+autoUpdater.on('update-not-available', (info) => {
+  enviarStatusAtualizacao({
+    fase: 'atualizado',
+    versao: info?.version || app.getVersion(),
+    manual: ultimaVerificacaoManual
+  });
+});
+
+autoUpdater.on('download-progress', (prog) => {
+  enviarStatusAtualizacao({
+    fase: 'baixando',
+    pct: Math.round(prog.percent || 0)
+  });
+});
+
+autoUpdater.on('update-downloaded', (info) => {
+  enviarStatusAtualizacao({
+    fase: 'pronta',
+    versao: info.version
+  });
+});
+
+autoUpdater.on('error', (err) => {
+  enviarStatusAtualizacao({
+    fase: 'erro',
+    erro: err?.message || 'Erro ao consultar atualizações.',
+    manual: ultimaVerificacaoManual
+  });
+});
+
+ipcMain.handle('obter-versao-app', () => ({
+  versao: app.getVersion(),
+  empacotado: app.isPackaged
+}));
+
+ipcMain.handle('verificar-atualizacao', async () => {
+  if (!app.isPackaged) {
+    return { ok: false, modoDev: true, versao: app.getVersion() };
+  }
+  ultimaVerificacaoManual = true;
+  await autoUpdater.checkForUpdates();
+  return { ok: true };
+});
+
+ipcMain.handle('baixar-atualizacao', async () => {
+  await autoUpdater.downloadUpdate();
+  return { ok: true };
+});
+
+ipcMain.handle('instalar-atualizacao', () => {
+  saindoDefinitivamente = true;
+  autoUpdater.quitAndInstall(false, true);
+  return { ok: true };
+});
+
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

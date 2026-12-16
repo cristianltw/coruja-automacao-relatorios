@@ -3,13 +3,40 @@ const path = require('path');
 const { execFile, spawn } = require('child_process');
 const { Worker } = require('worker_threads');
 
-const WORKSPACE_DIR = path.join('C:\\Coruja', 'workspace');
-const BACKUPS_DIR = path.join('C:\\Coruja', 'backups');
+const { app } = require('electron');
+
+const LEGADO_DIR = 'C:\\Coruja';
+const DADOS_DIR = app ? path.join(app.getPath('userData'), 'dados') : LEGADO_DIR;
+const WORKSPACE_DIR = path.join(DADOS_DIR, 'workspace');
+const BACKUPS_DIR = path.join(DADOS_DIR, 'backups');
 const PDFS_DIR = path.join(WORKSPACE_DIR, 'pdfs');
 
+fs.mkdirSync(DADOS_DIR, { recursive: true });
 fs.mkdirSync(WORKSPACE_DIR, { recursive: true });
 fs.mkdirSync(BACKUPS_DIR, { recursive: true });
 fs.mkdirSync(PDFS_DIR, { recursive: true });
+
+// Migração automática única de C:\Coruja para a pasta do usuário no Windows
+(function migrarDadosLegadosUmaVez() {
+  if (DADOS_DIR === LEGADO_DIR) return;
+  const marcador = path.join(DADOS_DIR, '.migracao_usuario_ok');
+  if (fs.existsSync(marcador)) return;
+  try {
+    const cfgAntigo = path.join(LEGADO_DIR, 'config.json');
+    const cfgNovo = path.join(DADOS_DIR, 'config.json');
+    if (fs.existsSync(cfgAntigo) && !fs.existsSync(cfgNovo)) {
+      fs.copyFileSync(cfgAntigo, cfgNovo);
+    }
+    const authAntigo = path.join(LEGADO_DIR, 'whatsapp_auth');
+    const authNovo = path.join(DADOS_DIR, 'whatsapp_auth');
+    if (fs.existsSync(path.join(authAntigo, 'creds.json')) && !fs.existsSync(path.join(authNovo, 'creds.json'))) {
+      fs.cpSync(authAntigo, authNovo, { recursive: true });
+    }
+    fs.writeFileSync(marcador, new Date().toISOString(), 'utf8');
+  } catch (e) {
+    console.warn('[Coruja] Aviso ao migrar pasta legada:', e.message);
+  }
+})();
 
 let workerInstance = null;
 let msgSeq = 0;
@@ -253,6 +280,7 @@ function extrairIntervaloEAuditar(caminhoArquivo, nomeAba, intervalo, expandirLi
     intervalo,
     expandirLinhas,
     temCabecalho: opcoesExtras.temCabecalho !== false,
+    forcarColunasMapeadas: opcoesExtras.forcarColunasMapeadas !== false,
     colunasAtivas: opcoesExtras.colunasAtivas || null,
     ancoraDinamica: opcoesExtras.ancoraDinamica || null,
     filtroLinhas: opcoesExtras.filtroLinhas || null
@@ -267,11 +295,12 @@ function exportarPdfsNativosExcel(caminhoCopia, itensExportacao, onProgress = nu
     const ps1Path = path.join(WORKSPACE_DIR, `job_script_${ts}.ps1`);
 
     const itensLimpos = itensExportacao.map(it => ({
-      aba: it.aba,
+      aba: String(it.aba || ''),
       intervaloFinal: it.intervaloFinal,
       linhaCabecalho: it.linhaCabecalho || 0,
       paisagem: !!it.paisagem,
       colunasOcultarTemp: Array.isArray(it.colunasOcultarTemp) ? it.colunasOcultarTemp : [],
+      colunasExibirTemp: Array.isArray(it.colunasExibirTemp) ? it.colunasExibirTemp : [],
       faixasLinhasOcultar: compactarFaixasLinhasExcel(it.linhasOcultarTemp || []),
       faixasLinhasExibir: compactarFaixasLinhasExcel(it.linhasExibirTemp || []),
       arquivoPdf: it.arquivoPdf,
@@ -301,41 +330,77 @@ try {
 
   $idx = 0
   $tot = @($payload.itens).Count
-  foreach ($item in $payload.itens) {
+  foreach ($item in @($payload.itens)) {
     $idx++
     Write-Output ('PROGRESS:ITEM:' + $idx + '/' + $tot + ':' + $item.arquivoPdf)
-    $ws = $wb.Worksheets.Item($item.aba)
+
+    # Localiza a aba comparando o nome literal (evita falha em nomes numéricos como "2026" ou com pontos como "TAB.ITENS")
+    $ws = $null
+    $nomeAlvo = [string]$item.aba
+    foreach ($sh in $wb.Worksheets) {
+      if ([string]$sh.Name -eq $nomeAlvo) { $ws = $sh; break }
+    }
+    if ($null -eq $ws) {
+      foreach ($sh in $wb.Worksheets) {
+        if (([string]$sh.Name).Trim().ToUpper() -eq $nomeAlvo.Trim().ToUpper()) { $ws = $sh; break }
+      }
+    }
+    if ($null -eq $ws) { throw ("Aba nao encontrada no Excel: " + $nomeAlvo) }
 
     $excel.ScreenUpdating = $false
     $estadoAnteriorCols = @{}
+
+    # 1. Reexibe temporariamente colunas mapeadas que tenham sido ocultadas na planilha original
+    if ($null -ne $item.colunasExibirTemp) {
+      foreach ($colLetra in @($item.colunasExibirTemp)) {
+        $sCol = ([string]$colLetra).Trim()
+        if ($sCol.Length -gt 0) {
+          $rngCol = $ws.Columns.Item($sCol)
+          if (-not $estadoAnteriorCols.ContainsKey($sCol)) {
+            $estadoAnteriorCols[$sCol] = [bool]$rngCol.Hidden
+          }
+          $rngCol.Hidden = $false
+          if ([double]$rngCol.ColumnWidth -le 0.2) {
+            try { $rngCol.AutoFit() | Out-Null } catch {}
+          }
+        }
+      }
+    }
+
+    # 2. Oculta temporariamente colunas desmarcadas via Ctrl+Clique no Coruja
     if ($null -ne $item.colunasOcultarTemp) {
       foreach ($colLetra in @($item.colunasOcultarTemp)) {
-        $sCol = [string]$colLetra
-        if ($sCol.Trim().Length -gt 0) {
+        $sCol = ([string]$colLetra).Trim()
+        if ($sCol.Length -gt 0) {
           $rngCol = $ws.Columns.Item($sCol)
-          $estadoAnteriorCols[$sCol] = [bool]$rngCol.Hidden
+          if (-not $estadoAnteriorCols.ContainsKey($sCol)) {
+            $estadoAnteriorCols[$sCol] = [bool]$rngCol.Hidden
+          }
           $rngCol.Hidden = $true
         }
       }
     }
 
+    # 3. Ajusta visibilidade das linhas conforme filtros dinâmicos
     if ($null -ne $item.faixasLinhasExibir) {
       foreach ($fx in @($item.faixasLinhasExibir)) {
-        $sFx = [string]$fx
-        if ($sFx.Trim().Length -gt 0) { $ws.Range($sFx).EntireRow.Hidden = $false }
+        $sFx = ([string]$fx).Trim()
+        if ($sFx.Length -gt 0) { $ws.Range($sFx).EntireRow.Hidden = $false }
       }
     }
     if ($null -ne $item.faixasLinhasOcultar) {
       foreach ($fx in @($item.faixasLinhasOcultar)) {
-        $sFx = [string]$fx
-        if ($sFx.Trim().Length -gt 0) { $ws.Range($sFx).EntireRow.Hidden = $true }
+        $sFx = ([string]$fx).Trim()
+        if ($sFx.Length -gt 0) { $ws.Range($sFx).EntireRow.Hidden = $true }
       }
     }
 
     try {
-      $ws.PageSetup.PrintArea = $item.intervaloFinal
-      if ($item.linhaCabecalho -gt 0) {
-        $lin = $item.linhaCabecalho
+      try { $excel.PrintCommunication = $false } catch {}
+      $ws.PageSetup.PrintArea = [string]$item.intervaloFinal
+      $ws.PageSetup.PrintTitleColumns = ''
+      if ([int]$item.linhaCabecalho -gt 0) {
+        $lin = [int]$item.linhaCabecalho
         $ws.PageSetup.PrintTitleRows = '$' + $lin + ':$' + $lin
       } else {
         $ws.PageSetup.PrintTitleRows = ''
@@ -344,50 +409,21 @@ try {
       $ws.PageSetup.FitToPagesWide = 1
       $ws.PageSetup.FitToPagesTall = $false
       $ws.PageSetup.Orientation = if ($item.paisagem) { 2 } else { 1 }
-      $ws.ExportAsFixedFormat(0, $item.caminhoPdf)
+      try { $excel.PrintCommunication = $true } catch {}
+
+      $ws.ExportAsFixedFormat(0, [string]$item.caminhoPdf)
     } finally {
+      # Restaura linhas e colunas imediatamente para o próximo relatório do mesmo lote
       if ($null -ne $item.faixasLinhasOcultar) {
         foreach ($fx in @($item.faixasLinhasOcultar)) {
-          $sFx = [string]$fx
-          if ($sFx.Trim().Length -gt 0) { $ws.Range($sFx).EntireRow.Hidden = $false }
+          $sFx = ([string]$fx).Trim()
+          if ($sFx.Length -gt 0) { $ws.Range($sFx).EntireRow.Hidden = $false }
         }
       }
       if ($null -ne $item.faixasLinhasExibir) {
         foreach ($fx in @($item.faixasLinhasExibir)) {
-          $sFx = [string]$fx
-          if ($sFx.Trim().Length -gt 0) { $ws.Range($sFx).EntireRow.Hidden = $true }
-        }
-      }
-      foreach ($chave in $estadoAnteriorCols.Keys) {
-        $ws.Columns.Item($chave).Hidden = $estadoAnteriorCols[$chave]
-      }
-      $excel.ScreenUpdating = $true
-    }
-    }
-
-    try {
-      $ws.PageSetup.PrintArea = $item.intervaloFinal
-      if ($item.linhaCabecalho -gt 0) {
-        $lin = $item.linhaCabecalho
-        $ws.PageSetup.PrintTitleRows = '$' + $lin + ':$' + $lin
-      } else {
-        $ws.PageSetup.PrintTitleRows = ''
-      }
-      $ws.PageSetup.Zoom = $false
-      $ws.PageSetup.FitToPagesWide = 1
-      $ws.PageSetup.FitToPagesTall = $false
-      $ws.PageSetup.Orientation = if ($item.paisagem) { 2 } else { 1 }
-      $ws.ExportAsFixedFormat(0, $item.caminhoPdf)
-    } finally {
-      # Restaura linhas e colunas imediatamente para o próximo relatório do mesmo lote (ex: "Ativos" -> "Desativados")
-      if ($item.faixasLinhasOcultar) {
-        foreach ($fx in $item.faixasLinhasOcultar) {
-          if ($fx) { $ws.Range([string]$fx).EntireRow.Hidden = $false }
-        }
-      }
-      if ($item.faixasLinhasExibir) {
-        foreach ($fx in $item.faixasLinhasExibir) {
-          if ($fx) { $ws.Range([string]$fx).EntireRow.Hidden = $true }
+          $sFx = ([string]$fx).Trim()
+          if ($sFx.Length -gt 0) { $ws.Range($sFx).EntireRow.Hidden = $true }
         }
       }
       foreach ($chave in $estadoAnteriorCols.Keys) {
@@ -401,8 +437,8 @@ try {
   Write-Error $_.Exception.Message
   exit 1
 } finally {
-  if ($wb) { $wb.Close($false) }
-  if ($excel) { $excel.Quit() }
+  if ($wb) { try { $wb.Close($false) } catch {} }
+  if ($excel) { try { $excel.Quit() } catch {} }
   [System.GC]::Collect()
   [System.GC]::WaitForPendingFinalizers()
 }
@@ -445,14 +481,14 @@ try {
         return reject(new Error('OPERACAO_CANCELADA'));
       }
       if (code !== 0 || !stdoutFull.includes('OK_EXPORT_PDF_NATIVO')) {
-        return reject(new Error(`Falha na exportação nativa do Excel: ${stderrFull || 'Erro desconhecido'}`));
+        return reject(new Error(`Falha na exportação nativa do Excel: ${(stderrFull || '').trim() || 'Erro desconhecido'}`));
       }
       resolve({ ok: true });
     });
   });
 }
 
-function gerarHtmlRelatorio(titulo, nomeAba, linhas, temCabecalho = true) {
+function gerarHtmlRelatorio(titulo, nomeAba, linhas, temCabecalho = true, repetirCabecalho = true) {
   const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const numCols = linhas[0]?.length || 1;
 
@@ -476,7 +512,12 @@ function gerarHtmlRelatorio(titulo, nomeAba, linhas, temCabecalho = true) {
     theadHtml = `<thead><tr>${cab.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead>`;
   }
 
-  const tbodyHtml = `<tbody>${corpo.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody>`;
+  const tbodyHtml = `<tbody>${corpo.map(r => {
+    const vazia = r.every(c => String(c || '').trim() === '');
+    return vazia
+      ? `<tr style="height:18px;"><td colspan="${numCols}" style="border-left:none; border-right:none; background:#fff;">&nbsp;</td></tr>`
+      : `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`;
+  }).join('')}</tbody>`;
 
   return `<!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="UTF-8"><style>
@@ -484,7 +525,7 @@ function gerarHtmlRelatorio(titulo, nomeAba, linhas, temCabecalho = true) {
   h2 { margin: 0 0 4px 0; color: #0f172a; font-size: 16px; }
   .meta { font-size: 10px; color: #64748b; margin-bottom: 10px; }
   table { width: 100%; border-collapse: collapse; font-size: ${fontSize}px; table-layout: auto; }
-  thead { display: table-header-group; }
+  thead { display: ${repetirCabecalho ? 'table-header-group' : 'table-row-group'}; }
   tr { page-break-inside: avoid; }
   th { background: #1e3a8a; color: #fff; text-align: left; padding: 6px 7px; border: 1px solid #cbd5e1; overflow-wrap: break-word; }
   td { padding: 5px 7px; border: 1px solid #cbd5e1; overflow-wrap: break-word; }
@@ -590,6 +631,7 @@ function limparAntigosAutomatico(diasRetencao) {
 }
 
 module.exports = {
+  DADOS_DIR,
   PDFS_DIR,
   BACKUPS_DIR,
   cancelarOperacaoExcelAtiva,

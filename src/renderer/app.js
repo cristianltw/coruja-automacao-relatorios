@@ -17,6 +17,9 @@ let selecionando = false;
 let selInicio = null;
 let selFim = null;
 let colunasExcluidasSel = new Set(); // Colunas desmarcadas via Ctrl+Clique ou no cabeçalho
+let colsOcultasAbaAtual = new Set(); // Colunas atualmente ocultas na aba aberta
+let presetEmEdicaoId = null; // ID do relatório sendo editado na Etapa 2 (null = criando novo)
+let arquivoCarregadoPreviaId = null; // ID da planilha atualmente carregada na grade da Etapa 2
 let ultimaFatiaCache = { startRow: 0, matriz: [] }; // Guarda textos visíveis para capturar âncora automática
 let regrasFiltroRascunho = []; // Lista de regras [{ col, colIdx, rotuloCol, operador, valores: [] }]
 let valoresUnicosColAtual = []; // Valores únicos lidos da planilha para os checkboxes
@@ -207,9 +210,13 @@ const GUIAS_AJUDA = {
 };
 
 window.abrirAjuda = () => {
-  const guia = GUIAS_AJUDA[paginaAtual] || GUIAS_AJUDA.dashboard;
+  const guia = typeof window.obterGuiaAjudaContextual === 'function'
+    ? window.obterGuiaAjudaContextual(paginaAtual, etapaRelAtual)
+    : (GUIAS_AJUDA[paginaAtual] || GUIAS_AJUDA.dashboard);
   document.getElementById('helpTitulo').textContent = guia.titulo;
-  document.getElementById('helpConteudo').innerHTML = guia.html;
+  document.getElementById('helpConteudo').innerHTML = typeof window.montarHtmlGuiaAjuda === 'function'
+    ? window.montarHtmlGuiaAjuda(guia)
+    : guia.html;
   document.getElementById('helpBackdrop').style.display = 'block';
   document.getElementById('helpDrawer').classList.add('open');
 };
@@ -431,9 +438,11 @@ function renderizarResumoPresetsEtapa1(arq) {
         <span class="tag-admin">Aba: ${p.aba} • ${p.intervalo}</span>
         ${Array.isArray(p.colunasAtivas) && p.colunasAtivas.length ? `<span class="tag-admin">Cols: ${p.colunasAtivas.join(', ')}</span>` : ''}
         ${p.ancoraDinamica?.ativo ? '<span class="tag-gerado">Âncora 2D</span>' : ''}
+        ${p.repetirCabecalhoPaginas === false ? '<span class="tag-admin">Sem repetir topo</span>' : ''}
         ${p.filtroLinhas?.ativo && (p.filtroLinhas.regras || []).length ? `<span class="tag-manual">Filtro (${p.filtroLinhas.regras.length})</span>` : ''}
       </div>
       <div style="display:flex; gap:6px; align-items:center;">
+        <button type="button" class="ghost sm" onclick="editarPresetExistente('${p.id}')">Editar</button>
         <button type="button" class="sec sm" onclick="irParaEtapaRel(3); gerarUnico('${p.id}')">Gerar PDF</button>
       </div>
     </div>
@@ -478,6 +487,15 @@ function atualizarResumoGlobal() {
   if (btn) btn.textContent = `Gerar TODAS as Planilhas Ativas (${ativos.length} arq • ${totalRel} relatórios)`;
 }
 
+function descreverModoFimAncora(anc) {
+  if (!anc) return '';
+  if (anc.modoFim === 'palavra') return 'até ' + anc.palavraFim;
+  if (anc.modoFim === 'ultima_aba') return 'até fim da aba';
+  if (anc.modoFim === 'tolerar_vazias') return `tolera ${anc.toleranciaLinhasVazias || 2} vazias`;
+  if (anc.modoFim === 'vazia') return 'até 1ª vazia';
+  return (anc.qtdLinhasFixas || '') + ' lin';
+}
+
 function renderizarPresets(arq) {
   renderizarGaleriaPlanilhasEtapa1(configAtual.arquivos || [], configAtual.ultimoArquivoId);
   renderizarResumoPresetsEtapa1(arq);
@@ -495,19 +513,21 @@ function renderizarPresets(arq) {
             <strong style="font-size:13.5px;">${p.nome}</strong>
             <span class="tag-admin">Aba: ${p.aba} • ${p.intervalo}</span>
             ${Array.isArray(p.colunasAtivas) && p.colunasAtivas.length ? `<span class="tag-admin">Colunas: ${p.colunasAtivas.join(', ')}</span>` : ''}
-            ${p.ancoraDinamica?.ativo ? `<span class="tag-gerado" title="Âncora: ${(p.ancoraDinamica.textosLinha || []).filter(Boolean).join(' | ')}">Âncora 2D (${p.ancoraDinamica.modoFim === 'palavra' ? 'até ' + p.ancoraDinamica.palavraFim : (p.ancoraDinamica.modoFim === 'vazia' ? 'até vazia' : p.ancoraDinamica.qtdLinhasFixas + ' lin')})</span>` : ''}
+            ${p.ancoraDinamica?.ativo ? `<span class="tag-gerado" title="Âncora: ${(p.ancoraDinamica.textosLinha || []).filter(Boolean).join(' | ')}">Âncora 2D (${descreverModoFimAncora(p.ancoraDinamica)})</span>` : ''}
+            ${p.repetirCabecalhoPaginas === false ? '<span class="tag-admin">Sem repetir cabeçalho</span>' : ''}
             ${p.filtroLinhas?.ativo && (p.filtroLinhas.regras || []).length ? `<span class="tag-manual">Filtro: ${p.filtroLinhas.regras.map(r => `${r.col} ${(r.valores || []).join('/') || r.operador}`).join(' + ')}</span>` : ''}
-            ${(!p.ancoraDinamica?.ativo && p.expandirLinhas) ? '<span class="tag-gerado">Expansível</span>' : ''}
+            ${(!p.ancoraDinamica?.ativo && p.expandirLinhas) ? '<span class="tag-gerado">Expansível até o fim</span>' : ''}
           </div>
           ${p.legendaPadrao ? `<span style="font-size:11.5px; color:var(--text-muted);">Mensagem do anexo: "${p.legendaPadrao}"</span>` : ''}
         </div>
       </label>
-      <div style="display:flex; gap:6px; align-items:center;">
+      <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
         <select onchange="mudarOrientacaoPreset('${p.id}', this.value)" style="height:31px; padding:0 8px; font-size:12px;">
           <option value="auto" ${(!p.orientacao || p.orientacao === 'auto') ? 'selected' : ''}>Orientação: Auto</option>
           <option value="paisagem" ${p.orientacao === 'paisagem' ? 'selected' : ''}>Paisagem</option>
           <option value="retrato" ${p.orientacao === 'retrato' ? 'selected' : ''}>Retrato</option>
         </select>
+        <button class="ghost sm" title="Editar intervalo, colunas, âncora ou filtros deste relatório" onclick="editarPresetExistente('${p.id}')">Editar</button>
         <button class="ghost sm" title="Definir mensagem opcional fixa para este relatório" onclick="definirLegendaPreset('${p.id}')">${p.legendaPadrao ? 'Editar Msg' : '+ Mensagem'}</button>
         <button class="sec sm" onclick="gerarUnico('${p.id}')">Gerar Avulso</button>
         <button class="danger" onclick="removerPreset('${p.id}')">Excluir</button>
@@ -544,7 +564,13 @@ function garantirPainelMapeamentoAvancado() {
         <strong>🎯 Colunas do Relatório:</strong>
         <span id="lblResumoColunasAtivas" style="color:var(--primary); font-weight:600; margin-left:4px;">Selecione na grade (use Shift p/ bloco e Ctrl+Clique p/ ligar/desligar colunas)</span>
       </div>
-      <button type="button" class="ghost sm" onclick="resetarColunasExcluidas()" style="font-size:11.5px; padding:3px 8px;">Reativar todas no bloco</button>
+      <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+        <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer; font-size:12px;" title="Se alguém ocultar no Excel uma coluna que você incluiu neste mapeamento, o Coruja força a exibição dela na cópia temporária para o PDF sair completo.">
+          <input type="checkbox" id="chkForcarColunasMapeadas" checked />
+          <span>Forçar exibição das colunas mapeadas (mesmo se ocultarem no Excel depois)</span>
+        </label>
+        <button type="button" class="ghost sm" onclick="resetarColunasExcluidas()" style="font-size:11.5px; padding:3px 8px;">Reativar todas no bloco</button>
+      </div>
     </div>
 
     <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding-top:6px; border-top:1px solid var(--border);">
@@ -552,11 +578,17 @@ function garantirPainelMapeamentoAvancado() {
         <input type="checkbox" id="chkAncoraDinamica" onchange="atualizarPreviaAncoraUi()" />
         <span>⚓ Modo Dinâmico (acompanhar se inserirem linhas acima)</span>
       </label>
-      <select id="selModoFimAncora" onchange="atualizarPreviaAncoraUi()" style="font-size:12px; padding:4px 8px; display:none;">
+      <select id="selModoFimAncora" onchange="aoTrocarModoFimAncora()" style="font-size:12px; padding:4px 8px; display:none;">
         <option value="vazia">Descer até a 1ª linha vazia</option>
+        <option value="ultima_aba">Ir até a última linha preenchida da aba (inclui tabelas após linha vazia)</option>
+        <option value="tolerar_vazias">Tolerar até X linhas em branco seguidas entre blocos</option>
         <option value="palavra">Parar na palavra de fechamento (ex: TOTAL)</option>
         <option value="fixa">Manter altura exata de linhas selecionadas</option>
       </select>
+      <label id="lblWrapToleranciaVazias" style="display:none; align-items:center; gap:5px; font-size:12px;">
+        <span>Máx. vazias:</span>
+        <input type="number" id="numToleranciaVazias" value="2" min="1" max="50" style="font-size:12px; padding:4px 6px; width:58px;" />
+      </label>
       <input type="text" id="txtPalavraFimAncora" placeholder="Ex: TOTAL" value="TOTAL" style="font-size:12px; padding:4px 8px; width:120px; display:none;" />
       <select id="selOcorrenciaAncora" title="Caso existam duas tabelas com o mesmo cabeçalho na aba" style="font-size:12px; padding:4px 8px; display:none;">
         <option value="1">1ª ocorrência na aba</option>
@@ -846,24 +878,39 @@ function capturarTextosPrimeiraLinhaSelecao() {
   return pares;
 }
 
+window.aoTrocarModoFimAncora = () => {
+  const modo = document.getElementById('selModoFimAncora')?.value;
+  // Quando o usuário escolhe incluir múltiplos blocos após linhas em branco, sugere desmarcar a repetição de cabeçalho
+  if (modo === 'ultima_aba' || modo === 'tolerar_vazias') {
+    const chkRep = document.getElementById('chkRepetirCabecalho');
+    if (chkRep && chkRep.checked) {
+      chkRep.checked = false;
+      mostrarToast('Dica: desmarcamos "Repetir cabeçalho nas págs." para não sobrepor uma 2ª tabela abaixo (você pode remarcar se quiser).', 'info', 4500);
+    }
+  }
+  window.atualizarPreviaAncoraUi();
+};
+
 window.atualizarPreviaAncoraUi = () => {
   const chk = document.getElementById('chkAncoraDinamica');
   if (!chk) return;
   const ativo = chk.checked;
   const selFimModo = document.getElementById('selModoFimAncora');
   const inpPalavra = document.getElementById('txtPalavraFimAncora');
+  const wrapTol = document.getElementById('lblWrapToleranciaVazias');
   const selOcorr = document.getElementById('selOcorrenciaAncora');
   const lbl = document.getElementById('lblPreviaAncora');
 
   selFimModo.style.display = ativo ? 'inline-block' : 'none';
   selOcorr.style.display = ativo ? 'inline-block' : 'none';
   inpPalavra.style.display = (ativo && selFimModo.value === 'palavra') ? 'inline-block' : 'none';
+  if (wrapTol) wrapTol.style.display = (ativo && selFimModo.value === 'tolerar_vazias') ? 'inline-flex' : 'none';
   lbl.style.display = ativo ? 'block' : 'none';
 
   if (ativo) {
     const pares = capturarTextosPrimeiraLinhaSelecao();
     if (!pares.length) {
-      lbl.innerHTML = '⚠️ <em>Role até a primeira linha da seleção para o Coruja memorizar os títulos/cabeçalhos da tabela.</em>';
+      lbl.innerHTML = 'ℹ️ <em>Ao clicar em Salvar, o Coruja lerá automaticamente os títulos da 1ª linha do intervalo selecionado para gravar a âncora.</em>';
     } else {
       const resumo = pares.slice(0, 5).map(p => `<code>${p.col}="${p.texto}"</code>`).join(', ') + (pares.length > 5 ? '...' : '');
       lbl.innerHTML = `✅ Âncora memorizada na linha inicial: ${resumo}. Mesmo que insiram linhas acima na planilha, o relatório localizará este cabeçalho automaticamente.`;
@@ -941,6 +988,7 @@ async function renderizarFatiaVirtual(forcar = false) {
 
   const mostrarOcultas = document.getElementById('chkMostrarOcultas').checked;
   const setColsOcultas = new Set(res.colsOcultas || []);
+  colsOcultasAbaAtual = setColsOcultas;
   const setRowsOcultas = new Set(res.linhasOcultas || []);
   const larguras = res.largurasPx || {};
 
@@ -1036,13 +1084,52 @@ function atualizarTextoIntervalo() {
   atualizarPreviaAncoraUi();
 }
 
+function sincronizarOcultasNoArrasto() {
+  if (!selInicio || !selFim) return;
+  const mostrarOcultas = document.getElementById('chkMostrarOcultas')?.checked;
+  if (mostrarOcultas) return;
+  // Se colunas ocultas não estavam visíveis na prévia durante o arrasto, pula elas por padrão
+  colunasExcluidasSel.clear();
+  const c1 = Math.min(selInicio.c, selFim.c);
+  const c2 = Math.max(selInicio.c, selFim.c);
+  for (let c = c1; c <= c2; c++) {
+    if (colsOcultasAbaAtual.has(c)) colunasExcluidasSel.add(c);
+  }
+}
+
 function atualizarCelulaSobCursor(clientX, clientY) {
   const el = document.elementFromPoint(clientX, clientY);
   if (el && el.tagName === 'TD' && el.dataset.r !== undefined) {
     selFim = { r: Number(el.dataset.r), c: Number(el.dataset.c) };
+    sincronizarOcultasNoArrasto();
     atualizarTextoIntervalo();
   }
 }
+
+document.getElementById('txtIntervalo').addEventListener('change', (e) => {
+  const val = String(e.target.value || '').toUpperCase().trim();
+  const m = val.match(/^([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/);
+  if (!m) return;
+  const c1 = letraParaCol(m[1]);
+  const r1 = Math.max(0, parseInt(m[2], 10) - 1);
+  const c2 = m[3] ? letraParaCol(m[3]) : c1;
+  const r2 = m[4] ? Math.max(0, parseInt(m[4], 10) - 1) : r1;
+  selInicio = { r: Math.min(r1, r2), c: Math.min(c1, c2) };
+  selFim = { r: Math.max(r1, r2), c: Math.max(c1, c2) };
+  sincronizarOcultasNoArrasto();
+  atualizarTextoIntervalo();
+});
+
+document.getElementById('chkCabecalho').addEventListener('change', (e) => {
+  const chkRep = document.getElementById('chkRepetirCabecalho');
+  if (!chkRep) return;
+  if (!e.target.checked) {
+    chkRep.checked = false;
+    chkRep.disabled = true;
+  } else {
+    chkRep.disabled = false;
+  }
+});
 
 document.getElementById('tblGrid').addEventListener('mousedown', (e) => {
   // Clique no cabeçalho da coluna (A, B, C...) -> alterna a coluna se já houver seleção ou com Ctrl
@@ -1168,30 +1255,169 @@ document.getElementById('btnRemoverArquivo').addEventListener('click', async () 
   renderizarInterfaceConfig();
 });
 
-document.getElementById('btnCarregar').addEventListener('click', async () => {
+function atualizarEstadoUiEdicaoPreset(nomeRelatorio = '') {
+  const emEdicao = !!presetEmEdicaoId;
+  const banner = document.getElementById('bannerEdicaoPreset');
+  const lblNome = document.getElementById('lblNomePresetEditando');
+  const btnCanc = document.getElementById('btnCancelarEdicaoInline');
+  const lblBtn = document.getElementById('lblBtnSalvarPreset');
+
+  if (banner) banner.style.display = emEdicao ? 'flex' : 'none';
+  if (lblNome) lblNome.textContent = nomeRelatorio || '';
+  if (btnCanc) btnCanc.style.display = emEdicao ? 'inline-flex' : 'none';
+  if (lblBtn) lblBtn.textContent = emEdicao ? 'Salvar Alterações' : 'Salvar Relatório';
+}
+
+window.cancelarEdicaoPreset = () => {
+  presetEmEdicaoId = null;
+  atualizarEstadoUiEdicaoPreset('');
+  document.getElementById('txtNomePreset').value = '';
+  mostrarToast('Modo de edição encerrado — pronto para criar um novo relatório.', 'info');
+};
+
+async function carregarPlanilhaNaPrevia(abaInicialPreferida = null) {
   const arq = getArquivoAtivo();
-  if (!arq) return avisar('Vincule uma planilha primeiro.');
+  if (!arq) {
+    await avisar('Vincule uma planilha primeiro.');
+    return false;
+  }
   const chk = await ipcRenderer.invoke('verificar-aberta', arq.caminho);
   if (chk.aberta) {
     const ok = await confirmar('Esta planilha parece estar ABERTA no Excel.\nSalve suas alterações antes de continuar.\n\nDeseja copiar e carregar mesmo assim?');
-    if (!ok) return;
+    if (!ok) return false;
   }
   const atualizarExcel = document.getElementById('chkAtualizar').checked;
   abrirLoading(`Carregando ${arq.nomeArquivo}`, 'Iniciando leitura segura...');
   try {
     const dados = await ipcRenderer.invoke('carregar-planilha', { caminho: arq.caminho, atualizarExcel });
     dimensoesAbas = dados.dimensoes || {};
+    arquivoCarregadoPreviaId = arq.id;
     const selAba = document.getElementById('selAba');
     selAba.innerHTML = dados.sheetNames.map(n => `<option value="${n}">${n}</option>`).join('');
+    const abaEscolhida = (abaInicialPreferida && dados.sheetNames.includes(abaInicialPreferida))
+      ? abaInicialPreferida
+      : dados.sheetNames[0];
+    selAba.value = abaEscolhida;
     irParaEtapaRel(2);
-    await iniciarAbaNaGrade(dados.sheetNames[0]);
+    await iniciarAbaNaGrade(abaEscolhida);
     setStatus('statusArquivo', `Planilha carregada com segurança (original intacta): ${arq.caminho}`, 'sucesso');
+    return true;
   } catch (err) {
     setStatus('statusArquivo', `Erro: ${err.message}`, 'erro');
+    await avisar(`Não foi possível carregar a planilha: ${err.message}`, 'Erro', 'error');
+    return false;
   } finally {
     fecharLoading();
   }
+}
+
+document.getElementById('btnCarregar').addEventListener('click', async () => {
+  presetEmEdicaoId = null;
+  atualizarEstadoUiEdicaoPreset('');
+  await carregarPlanilhaNaPrevia(null);
 });
+
+window.editarPresetExistente = async (presetId) => {
+  const arq = getArquivoAtivo();
+  if (!arq) return;
+  const p = (arq.presets || []).find(x => x.id === presetId);
+  if (!p) return;
+
+  // Se a planilha ainda não estiver carregada na prévia da Etapa 2, carrega automaticamente já na aba do relatório
+  const selAba = document.getElementById('selAba');
+  const abaJaExisteNoSelect = selAba && [...selAba.options].some(o => o.value === p.aba);
+  if (arquivoCarregadoPreviaId !== arq.id || !abaJaExisteNoSelect) {
+    const ok = await carregarPlanilhaNaPrevia(p.aba);
+    if (!ok) return;
+  } else {
+    irParaEtapaRel(2);
+    if (selAba.value !== p.aba) {
+      selAba.value = p.aba;
+      await iniciarAbaNaGrade(p.aba);
+    }
+  }
+
+  garantirPainelMapeamentoAvancado();
+  presetEmEdicaoId = p.id;
+  atualizarEstadoUiEdicaoPreset(p.nome);
+
+  // Restaura campos principais da barra
+  document.getElementById('txtNomePreset').value = p.nome || '';
+  document.getElementById('txtIntervalo').value = p.intervalo || '';
+  const temCab = p.temCabecalho !== false;
+  document.getElementById('chkCabecalho').checked = temCab;
+  const chkRep = document.getElementById('chkRepetirCabecalho');
+  if (chkRep) {
+    chkRep.disabled = !temCab;
+    chkRep.checked = temCab && (p.repetirCabecalhoPaginas !== false);
+  }
+  document.getElementById('chkExpandir').checked = !!p.expandirLinhas;
+  document.getElementById('selOrientacao').value = p.orientacao || 'auto';
+
+  // Restaura seleção de intervalo e colunas ativas/puladas
+  const m = String(p.intervalo || '').toUpperCase().trim().match(/^([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/);
+  if (m) {
+    const c1 = letraParaCol(m[1]);
+    const r1 = Math.max(0, parseInt(m[2], 10) - 1);
+    const c2 = m[3] ? letraParaCol(m[3]) : c1;
+    const r2 = m[4] ? Math.max(0, parseInt(m[4], 10) - 1) : r1;
+    selInicio = { r: Math.min(r1, r2), c: Math.min(c1, c2) };
+    selFim = { r: Math.max(r1, r2), c: Math.max(c1, c2) };
+    if (selFim.c + 6 > totalColsAba) totalColsAba = selFim.c + 12;
+
+    colunasExcluidasSel.clear();
+    if (Array.isArray(p.colunasAtivas) && p.colunasAtivas.length > 0) {
+      const setAtivas = new Set(p.colunasAtivas.map(letraParaCol));
+      for (let c = selInicio.c; c <= selFim.c; c++) {
+        if (!setAtivas.has(c)) colunasExcluidasSel.add(c);
+      }
+      // Se alguma coluna ativa estiver oculta hoje no Excel, liga "Mostrar ocultas" para o usuário vê-la na grade
+      if ([...setAtivas].some(c => colsOcultasAbaAtual.has(c))) {
+        document.getElementById('chkMostrarOcultas').checked = true;
+      }
+    }
+
+    const wrap = document.getElementById('gridWrap');
+    wrap.scrollTop = Math.max(0, selInicio.r - 1) * ROW_H;
+    wrap.scrollLeft = Math.max(0, selInicio.c - 1) * COL_W;
+    await renderizarFatiaVirtual(true);
+  }
+
+  // Restaura opções avançadas (Forçar Colunas, Âncora 2D e Filtros)
+  const chkForcar = document.getElementById('chkForcarColunasMapeadas');
+  if (chkForcar) chkForcar.checked = p.forcarColunasMapeadas !== false;
+
+  const chkAnc = document.getElementById('chkAncoraDinamica');
+  if (chkAnc) {
+    const anc = p.ancoraDinamica;
+    chkAnc.checked = !!(anc && anc.ativo);
+    document.getElementById('selModoFimAncora').value = anc?.modoFim || 'vazia';
+    document.getElementById('txtPalavraFimAncora').value = anc?.palavraFim || 'TOTAL';
+    const inpTol = document.getElementById('numToleranciaVazias');
+    if (inpTol) inpTol.value = anc?.toleranciaLinhasVazias || 2;
+    document.getElementById('selOcorrenciaAncora').value = String(anc?.ocorrencia || 1);
+  }
+
+  const chkFlt = document.getElementById('chkFiltroLinhasAtivo');
+  if (chkFlt) {
+    const flt = p.filtroLinhas;
+    chkFlt.checked = !!(flt && flt.ativo);
+    regrasFiltroRascunho = (flt?.ativo && Array.isArray(flt.regras))
+      ? JSON.parse(JSON.stringify(flt.regras))
+      : [];
+    const chkIgn = document.getElementById('chkIgnorarFiltroSalvo');
+    if (chkIgn) chkIgn.checked = flt ? (flt.ignorarOcultasOriginais !== false) : true;
+    const chkTot = document.getElementById('chkManterLinhaTotalFiltro');
+    if (chkTot) chkTot.checked = !!(flt && flt.manterLinhaTotal);
+    const selVazio = document.getElementById('selAcaoFiltroVazio');
+    if (selVazio) selVazio.value = flt?.acaoSeVazio || 'pular';
+    window.alternarPainelFiltroUi();
+    desenharRegrasFiltroAtivas();
+  }
+
+  atualizarTextoIntervalo();
+  mostrarToast(`Editando "${p.nome}" — ajuste o que desejar e clique em Salvar Alterações.`, 'info', 4200);
+};
 
 document.getElementById('selAba').addEventListener('change', (e) => iniciarAbaNaGrade(e.target.value));
 
@@ -1200,27 +1426,52 @@ document.getElementById('btnSalvarPreset').addEventListener('click', async () =>
   if (!arq) return;
   const nome = document.getElementById('txtNomePreset').value.trim();
   const aba = document.getElementById('selAba').value;
-  const intervalo = document.getElementById('txtIntervalo').value.trim();
+  const intervalo = document.getElementById('txtIntervalo').value.trim().toUpperCase();
   const temCabecalho = document.getElementById('chkCabecalho').checked;
+  const repetirCabecalhoPaginas = temCabecalho && (document.getElementById('chkRepetirCabecalho')?.checked !== false);
   const expandirLinhas = document.getElementById('chkExpandir').checked;
   const orientacao = document.getElementById('selOrientacao').value;
+  const forcarColunasMapeadas = document.getElementById('chkForcarColunasMapeadas')?.checked !== false;
   if (!nome || !intervalo) return avisar('Preencha o nome do relatório e o intervalo.');
 
+  // Se o usuário digitou o intervalo manualmente sem clicar na grade, sincroniza os limites agora
+  if (!obterLimitesSelecao()) {
+    document.getElementById('txtIntervalo').dispatchEvent(new Event('change'));
+  }
   const lim = obterLimitesSelecao();
+
+  // Grava explicitamente as colunas ativas do mapeamento para protegê-las caso alguém oculte alguma coluna no Excel depois
   let colunasAtivas = null;
-  if (lim && colunasExcluidasSel.size > 0) {
+  if (lim && lim.colsAtivasIdx.length > 0) {
     colunasAtivas = lim.colsAtivasIdx.map(colLetra);
   }
 
   let ancoraDinamica = null;
   const chkAnc = document.getElementById('chkAncoraDinamica');
   if (chkAnc && chkAnc.checked) {
-    const pares = capturarTextosPrimeiraLinhaSelecao();
+    let pares = capturarTextosPrimeiraLinhaSelecao();
+    // Se o usuário rolou a tela para baixo e a 1ª linha saiu da visão, busca essa linha diretamente no Worker!
+    if (!pares.length && lim) {
+      try {
+        const fatiaTopo = await ipcRenderer.invoke('obter-fatia-linhas', {
+          nomeAba: aba,
+          linhaInicio: lim.r1,
+          qtdLinhas: 1,
+          totalColsRender: lim.c2 + 2
+        });
+        const linhaArr = (fatiaTopo.matriz || [])[0] || [];
+        for (const c of lim.colsAtivasIdx) {
+          const txt = String(linhaArr[c] ?? '').trim();
+          if (txt) pares.push({ col: colLetra(c), colIdx: c, texto: txt });
+        }
+      } catch {}
+    }
     if (!pares.length) {
-      return avisar('Para usar o Modo Dinâmico (Âncora), selecione uma área cuja primeira linha tenha textos visíveis (ex: cabeçalho da tabela) e mantenha essa primeira linha visível na tela ao salvar.');
+      return avisar('Para usar o Modo Dinâmico (Âncora), a primeira linha do intervalo selecionado precisa conter pelo menos um título ou texto preenchido.');
     }
     const modoFim = document.getElementById('selModoFimAncora').value;
     const palavraFim = document.getElementById('txtPalavraFimAncora').value.trim() || 'TOTAL';
+    const toleranciaLinhasVazias = Math.max(1, parseInt(document.getElementById('numToleranciaVazias')?.value, 10) || 2);
     const ocorrencia = Number(document.getElementById('selOcorrenciaAncora').value) || 1;
     const qtdLinhasFixas = lim ? (lim.r2 - lim.r1 + 1) : 10;
     ancoraDinamica = {
@@ -1229,6 +1480,7 @@ document.getElementById('btnSalvarPreset').addEventListener('click', async () =>
       textosLinha: pares.map(p => p.texto),
       modoFim,
       palavraFim,
+      toleranciaLinhasVazias,
       ocorrencia,
       qtdLinhasFixas
     };
@@ -1237,7 +1489,6 @@ document.getElementById('btnSalvarPreset').addEventListener('click', async () =>
   let filtroLinhas = null;
   const chkFlt = document.getElementById('chkFiltroLinhasAtivo');
   if (chkFlt && chkFlt.checked) {
-    // Se o usuário marcou checkboxes na tela mas esqueceu de clicar em "+ Aplicar Regra", aplica automaticamente p/ facilitar!
     if (!regrasFiltroRascunho.length) {
       const marcadosAgora = [...document.querySelectorAll('.chkValUnicoFiltro:checked')];
       const extraAgora = (document.getElementById('txtValorExtraFiltro')?.value || '').trim();
@@ -1258,16 +1509,33 @@ document.getElementById('btnSalvarPreset').addEventListener('click', async () =>
     };
   }
 
+  const editandoAgora = presetEmEdicaoId;
   configAtual = await ipcRenderer.invoke('salvar-preset', {
     arquivoId: arq.id,
-    preset: { nome, aba, intervalo, temCabecalho, expandirLinhas, orientacao, colunasAtivas, ancoraDinamica, filtroLinhas }
+    presetId: editandoAgora,
+    preset: {
+      nome,
+      aba,
+      intervalo,
+      temCabecalho,
+      repetirCabecalhoPaginas,
+      expandirLinhas,
+      orientacao,
+      forcarColunasMapeadas,
+      colunasAtivas,
+      ancoraDinamica,
+      filtroLinhas
+    }
   });
+
+  presetEmEdicaoId = null;
+  atualizarEstadoUiEdicaoPreset('');
   document.getElementById('txtNomePreset').value = '';
   renderizarPresets(getArquivoAtivo());
   atualizarResumoEtapas();
   atualizarResumoGlobal();
   atualizarDashboard();
-  await avisar(`Relatório "${nome}" salvo com sucesso! Você já pode mapear outro ou avançar para a Etapa 3.`);
+  mostrarToast(editandoAgora ? `Alterações em "${nome}" salvas com sucesso!` : `Relatório "${nome}" salvo com sucesso!`, 'sucesso');
 });
 
 window.togglePreset = async (presetId, selecionado) => {
@@ -2011,7 +2279,8 @@ document.getElementById('btnSalvarSistema').addEventListener('click', async () =
 function desenharListaArmazenamento(dados) {
   document.getElementById('resumoEspaco').textContent =
     `PDFs emitidos: ${formatarBytes(dados.totalBytesPdfs)} (${dados.lotes.length} lote/item)  •  Backups isolados: ${formatarBytes(dados.totalBytesBackups)} (${dados.qtdBackups} arq.)`;
-  window._backupsDir = dados.backupsDir;
+  if (dados.backupsDir) window._backupsDir = dados.backupsDir;
+  if (dados.pdfsDir) window._pdfsDir = dados.pdfsDir;
 
   const div = document.getElementById('listaArmazenamento');
   if (!dados.lotes.length) {
@@ -2078,21 +2347,124 @@ window.excluirItemDisco = async (caminho, nome) => {
 };
 
 document.getElementById('btnLimparTodosPdfs').addEventListener('click', async () => {
+  if (!window._pdfsDir) return;
   if (!(await confirmar('Excluir TODOS os lotes e PDFs gerados até hoje?'))) return;
-  const dados = await ipcRenderer.invoke('excluir-armazenamento', 'C:\\Coruja\\workspace\\pdfs');
+  const dados = await ipcRenderer.invoke('excluir-armazenamento', window._pdfsDir);
   desenharListaArmazenamento(dados);
 });
 
 document.getElementById('btnLimparBackups').addEventListener('click', async () => {
+  if (!window._backupsDir) return;
   if (!(await confirmar('Limpar todas as cópias temporárias da pasta de Backups?'))) return;
-  const dados = await ipcRenderer.invoke('excluir-armazenamento', window._backupsDir || 'C:\\Coruja\\backups');
+  const dados = await ipcRenderer.invoke('excluir-armazenamento', window._backupsDir);
   desenharListaArmazenamento(dados);
+});
+
+// --- ATUALIZAÇÕES AUTOMÁTICAS (ELECTRON-UPDATER) ---
+let versaoAppAtual = '';
+
+async function carregarVersaoAppUi() {
+  try {
+    const info = await ipcRenderer.invoke('obter-versao-app');
+    versaoAppAtual = info.versao || '';
+    const lblSide = document.getElementById('lblVersaoSidebar');
+    const lblCfg = document.getElementById('lblVersaoAtualConfig');
+    if (lblSide && versaoAppAtual) lblSide.textContent = `Coruja v${versaoAppAtual} • LightWay`;
+    if (lblCfg && versaoAppAtual) lblCfg.textContent = `v${versaoAppAtual}${info.empacotado ? '' : ' (Modo Desenvolvimento)'}`;
+  } catch {}
+}
+
+document.getElementById('btnVerificarAtualizacao')?.addEventListener('click', async () => {
+  const btn = document.getElementById('btnVerificarAtualizacao');
+  if (btn) btn.disabled = true;
+  setStatus('statusAtualizacao', 'Consultando novas versões no GitHub...');
+  try {
+    const res = await ipcRenderer.invoke('verificar-atualizacao');
+    if (res?.modoDev) {
+      setStatus('statusAtualizacao', `Versão atual: v${res.versao}. A atualização automática funciona na versão instalada (.exe).`);
+      if (btn) btn.disabled = false;
+    }
+  } catch (err) {
+    setStatus('statusAtualizacao', `Erro ao verificar atualizações: ${err.message}`, 'erro');
+    if (btn) btn.disabled = false;
+  }
+});
+
+document.getElementById('btnBaixarAtualizacao')?.addEventListener('click', async () => {
+  const btn = document.getElementById('btnBaixarAtualizacao');
+  if (btn) btn.disabled = true;
+  setStatus('statusAtualizacao', 'Iniciando download da atualização...');
+  try {
+    await ipcRenderer.invoke('baixar-atualizacao');
+  } catch (err) {
+    setStatus('statusAtualizacao', `Erro ao baixar atualização: ${err.message}`, 'erro');
+    if (btn) btn.disabled = false;
+  }
+});
+
+document.getElementById('btnInstalarAtualizacao')?.addEventListener('click', async () => {
+  if (!(await confirmar('O Coruja será fechado agora para instalar a atualização e reabrir automaticamente.\n\nDeseja continuar?'))) return;
+  await ipcRenderer.invoke('instalar-atualizacao');
+});
+
+ipcRenderer.on('atualizacao-status', async (event, dados) => {
+  const btnVerif = document.getElementById('btnVerificarAtualizacao');
+  const btnBaixar = document.getElementById('btnBaixarAtualizacao');
+  const btnInstalar = document.getElementById('btnInstalarAtualizacao');
+
+  if (dados.fase === 'verificando') {
+    if (dados.manual) setStatus('statusAtualizacao', 'Consultando novas versões no GitHub...');
+  } else if (dados.fase === 'disponivel') {
+    if (btnVerif) btnVerif.disabled = false;
+    if (btnBaixar) { btnBaixar.style.display = 'inline-flex'; btnBaixar.disabled = false; }
+    setStatus('statusAtualizacao', `Nova versão disponível: v${dados.versao} (atual: v${versaoAppAtual}). Clique em "Baixar Nova Versão".`, 'sucesso');
+    mostrarToast(`Nova atualização v${dados.versao} disponível!`, 'sucesso', 5000);
+
+    const querBaixar = await confirmar(
+      `Uma nova versão do Coruja (v${dados.versao}) está disponível!\n\nSuas planilhas, contatos, agendamentos e sessão do WhatsApp serão mantidos intactos.\n\nDeseja baixar a atualização agora?`,
+      'Nova Atualização Disponível'
+    );
+    if (querBaixar) {
+      if (btnBaixar) btnBaixar.disabled = true;
+      setStatus('statusAtualizacao', `Baixando versão v${dados.versao}...`);
+      ipcRenderer.invoke('baixar-atualizacao').catch(err => {
+        setStatus('statusAtualizacao', `Erro ao baixar: ${err.message}`, 'erro');
+        if (btnBaixar) btnBaixar.disabled = false;
+      });
+    }
+  } else if (dados.fase === 'baixando') {
+    setStatus('statusAtualizacao', `Baixando atualização... ${dados.pct}%`);
+  } else if (dados.fase === 'pronta') {
+    if (btnBaixar) btnBaixar.style.display = 'none';
+    if (btnInstalar) btnInstalar.style.display = 'inline-flex';
+    setStatus('statusAtualizacao', `Atualização v${dados.versao} baixada e pronta para instalar!`, 'sucesso');
+    const querInstalar = await confirmar(
+      `A versão v${dados.versao} foi baixada com sucesso!\n\nDeseja reiniciar o Coruja agora para aplicar a atualização?`,
+      'Atualização Pronta'
+    );
+    if (querInstalar) {
+      await ipcRenderer.invoke('instalar-atualizacao');
+    }
+  } else if (dados.fase === 'atualizado') {
+    if (btnVerif) btnVerif.disabled = false;
+    if (dados.manual) {
+      setStatus('statusAtualizacao', `Você já está utilizando a versão mais recente (v${dados.versao}).`, 'sucesso');
+      mostrarToast('O Coruja já está atualizado!', 'sucesso');
+    }
+  } else if (dados.fase === 'erro') {
+    if (btnVerif) btnVerif.disabled = false;
+    if (btnBaixar) btnBaixar.disabled = false;
+    if (dados.manual) {
+      setStatus('statusAtualizacao', `Não foi possível verificar atualizações: ${dados.erro}`, 'erro');
+    }
+  }
 });
 
 // --- INICIALIZAÇÃO ---
 (async () => {
   aplicarTemaSalvo();
   aplicarEstadoMenuLateral();
+  await carregarVersaoAppUi();
   configAtual = await ipcRenderer.invoke('obter-config');
   renderizarInterfaceConfig();
   sincronizarConfigSistemaUi();

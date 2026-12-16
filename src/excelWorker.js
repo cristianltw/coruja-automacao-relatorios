@@ -253,23 +253,34 @@ parentPort.on('message', async (msg) => {
         range.e.c = indices[indices.length - 1];
       }
 
+      const colsInfo = ws['!cols'] || [];
+      const rowsInfo = ws['!rows'] || [];
+      const forcarColunasMapeadas = payload.forcarColunasMapeadas !== false;
+
       const colunasOcultarTemp = [];
-      if (setColsPermitidas) {
-        for (let c = range.s.c; c <= range.e.c; c++) {
-          if (!setColsPermitidas.has(c)) {
-            colunasOcultarTemp.push(XLSX.utils.encode_col(c));
+      const colunasExibirTemp = [];
+      for (let c = range.s.c; c <= range.e.c; c++) {
+        const permitida = !setColsPermitidas || setColsPermitidas.has(c);
+        if (!permitida) {
+          colunasOcultarTemp.push(XLSX.utils.encode_col(c));
+        } else if (forcarColunasMapeadas) {
+          const meta = colsInfo[c];
+          const isHidden = meta && (meta.hidden || meta.wpx === 0 || meta.wch === 0);
+          if (isHidden) {
+            colunasExibirTemp.push(XLSX.utils.encode_col(c));
           }
         }
       }
 
-      // 2. Define linha inicial e linha final com base na Âncora encontrada
-      let linhaFinal = payload.expandirLinhas ? maxRowPlanilha : range.e.r;
+      const colsVerificacao = [];
+      for (let c = range.s.c; c <= range.e.c; c++) {
+        if (!setColsPermitidas || setColsPermitidas.has(c)) colsVerificacao.push(c);
+      }
+
+      // 2. Define linha inicial e linha final (suportando múltiplos blocos com linhas em branco no meio)
+      let linhaFinal = range.e.r;
       if (linhaAncoraEncontrada !== -1) {
         range.s.r = linhaAncoraEncontrada;
-        const colsVerificacao = [];
-        for (let c = range.s.c; c <= range.e.c; c++) {
-          if (!setColsPermitidas || setColsPermitidas.has(c)) colsVerificacao.push(c);
-        }
 
         if (anc.modoFim === 'fixa') {
           const altura = Math.max(1, Number(anc.qtdLinhasFixas) || (rangeOrig.e.r - rangeOrig.s.r + 1));
@@ -282,7 +293,33 @@ parentPort.on('message', async (msg) => {
             if (temPalavra) { achouFim = r; break; }
           }
           linhaFinal = achouFim !== -1 ? achouFim : maxRowPlanilha;
+        } else if (anc.modoFim === 'ultima_aba') {
+          // Vai até a última linha realmente preenchida nas colunas selecionadas (mantendo blocos separados por linhas em branco)
+          let ultimaPreenchida = linhaAncoraEncontrada;
+          for (let r = maxRowPlanilha; r > linhaAncoraEncontrada; r--) {
+            if (colsVerificacao.some(c => lerTextoCelula(r, c) !== '')) {
+              ultimaPreenchida = r;
+              break;
+            }
+          }
+          linhaFinal = ultimaPreenchida;
+        } else if (anc.modoFim === 'tolerar_vazias') {
+          const maxVazias = Math.max(1, Number(anc.toleranciaLinhasVazias) || 2);
+          let ultimaPreenchida = linhaAncoraEncontrada;
+          let vaziasSeguidas = 0;
+          for (let r = linhaAncoraEncontrada + 1; r <= maxRowPlanilha; r++) {
+            const preenchida = colsVerificacao.some(c => lerTextoCelula(r, c) !== '');
+            if (preenchida) {
+              ultimaPreenchida = r;
+              vaziasSeguidas = 0;
+            } else {
+              vaziasSeguidas++;
+              if (vaziasSeguidas > maxVazias) break;
+            }
+          }
+          linhaFinal = ultimaPreenchida;
         } else {
+          // Modo 'vazia': para na 1ª linha totalmente em branco nas colunas verificadas
           let ultimaPreenchida = linhaAncoraEncontrada;
           for (let r = linhaAncoraEncontrada + 1; r <= maxRowPlanilha; r++) {
             const preenchida = colsVerificacao.some(c => lerTextoCelula(r, c) !== '');
@@ -291,6 +328,17 @@ parentPort.on('message', async (msg) => {
           }
           linhaFinal = ultimaPreenchida;
         }
+        range.e.r = linhaFinal;
+      } else if (payload.expandirLinhas) {
+        // Sem âncora, "Expandir até o fim" vai até a última linha preenchida das colunas selecionadas (incluindo blocos após linhas vazias)
+        let ultimaPreenchida = range.s.r;
+        for (let r = maxRowPlanilha; r >= range.s.r; r--) {
+          if (colsVerificacao.some(c => lerTextoCelula(r, c) !== '')) {
+            ultimaPreenchida = r;
+            break;
+          }
+        }
+        linhaFinal = Math.max(range.e.r, ultimaPreenchida);
         range.e.r = linhaFinal;
       }
 
@@ -323,7 +371,6 @@ parentPort.on('message', async (msg) => {
       const avaliarRegra = (r, cIdx, regra) => {
         const op = regra.operador || 'em';
 
-        // Operadores numéricos inteligentes (estoque negativo, metas, valores)
         if (op.startsWith('num_')) {
           const num = lerNumeroCelula(r, cIdx);
           if (Number.isNaN(num)) return false;
@@ -367,8 +414,6 @@ parentPort.on('message', async (msg) => {
         ? flt.regras.map(reg => ({ ...reg, colIdxEfetivo: resolverColunaRegra(reg) }))
         : [];
 
-      const colsInfo = ws['!cols'] || [];
-      const rowsInfo = ws['!rows'] || [];
       const errosExcel = ['#REF!', '#N/A', '#VALUE!', '#VALOR!', '#DIV/0!', '#NAME?', '#NOME?', '#NUM!', '#NULL!'];
       const errosEncontrados = [];
       const linhas = [];
@@ -381,15 +426,16 @@ parentPort.on('message', async (msg) => {
         if (setColsPermitidas && !setColsPermitidas.has(c)) continue;
         const meta = colsInfo[c];
         const isHidden = meta && (meta.hidden || meta.wpx === 0 || meta.wch === 0);
-        if (!isHidden) {
+        if (!isHidden || forcarColunasMapeadas) {
           colsVisiveis.push(c);
-          const px = meta?.wpx ? meta.wpx : (meta?.wch ? meta.wch * 7.5 : 80);
+          const px = (meta?.wpx && meta.wpx > 0) ? meta.wpx : ((meta?.wch && meta.wch > 0) ? meta.wch * 7.5 : 85);
           larguraOriginalSomadaPx += px;
         }
       }
 
-      const filtrarVazias = !!(payload.expandirLinhas && !(anc && anc.ativo));
+      // Preserva linhas divisórias em branco entre tabelas quando não há filtro ativo
       let qtdLinhasDadosAprovadas = 0;
+      let somaCaracteresLargura = 0;
 
       for (let r = range.s.r; r <= linhaFinal; r++) {
         const ehLinhaCabecalho = temCabecalho && r === range.s.r;
@@ -428,21 +474,25 @@ parentPort.on('message', async (msg) => {
         }
 
         const linhaAtual = [];
+        let somaLinhaChars = 0;
         for (const c of colsVisiveis) {
           const addr = XLSX.utils.encode_cell({ r, c });
           const val = lerTextoCelula(r, c);
           if (errosExcel.some(err => val.toUpperCase().includes(err))) {
             errosEncontrados.push(`${addr}: ${val}`);
           }
+          somaLinhaChars += Math.min(35, val.length);
           linhaAtual.push(val);
         }
+        if (somaLinhaChars > somaCaracteresLargura) somaCaracteresLargura = somaLinhaChars;
 
-        if (!filtrarVazias || ehLinhaCabecalho || linhaAtual.some(v => v !== '')) {
+        const temConteudo = linhaAtual.some(v => v !== '');
+        if (!filtroAtivo || ehLinhaCabecalho || temConteudo) {
           linhas.push(linhaAtual);
-          if (!ehLinhaCabecalho && linhaAtual.some(v => v !== '')) {
+          if (!ehLinhaCabecalho && temConteudo) {
             qtdLinhasDadosAprovadas++;
           }
-        } else if (filtroAtivo) {
+        } else {
           linhasOcultarTemp.push(r + 1);
         }
       }
@@ -457,9 +507,11 @@ parentPort.on('message', async (msg) => {
           acaoSeVazio: filtroAtivo ? (flt.acaoSeVazio || 'pular') : 'gerar',
           totalCols: colsVisiveis.length,
           larguraOriginalSomadaPx,
+          somaCaracteresLargura,
           linhaFinal: linhaFinal + 1,
           range,
           colunasOcultarTemp,
+          colunasExibirTemp,
           linhasOcultarTemp,
           linhasExibirTemp,
           errosEncontrados
